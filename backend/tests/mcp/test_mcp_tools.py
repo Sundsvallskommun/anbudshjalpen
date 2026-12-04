@@ -21,9 +21,12 @@ from mcp_harness import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from anbudsklar.contracts import AnswerCitation, Checklist
 from anbudsklar.mcp.output import STOCKHOLM
+from anbudsklar.search.checklists import published_checklist
 from anbudsklar.services.dates import add_months
 from anbudsklar.services.upcoming import announcement_window
+from api.factories import add_document
 
 EXPECTED_TOOLS = {
     "sok_upphandlingar",
@@ -68,6 +71,8 @@ async def test_lists_read_only_tools_with_swedish_guidance(db_session: AsyncSess
         assert "Citera ordagrant och ange dokument och sidnummer" in (tools[name].description or "")
     for name in ("hamta_paragraf", "sok_lou"):
         assert "ange kapitel och paragraf" in (tools[name].description or "")
+    description = tools["hamta_checklista"].description or ""
+    assert "granskad av inköp" in description and "automatiskt publicerad" in description
     for name in ("hamta_avsnitt", "sok_styrdokument"):
         description = tools[name].description or ""
         assert "ange dokument och avsnitt" in description
@@ -221,6 +226,7 @@ async def test_checklist_shows_only_the_published_version(db_session: AsyncSessi
         draft_only = await client.call_tool("hamta_checklista", {"upphandling_id": str(seeded.draft_only.id)})
 
     text = texts(published)
+    assert "Automatiskt publicerad utan granskning av inköp" in text
     assert "Sammanfattning: Ommålning av en förskola." in text
     assert "- K1 (skallkrav) Ansvarsförsäkring:" in text
     assert 's. 2 (kontrollerat): "ansvarsförsäkring om minst 5 miljoner kronor"' in text
@@ -231,6 +237,84 @@ async def test_checklist_shows_only_the_published_version(db_session: AsyncSessi
     assert "## Viktiga datum" in texts(dates) and "K1" not in texts(dates)
     assert "Punkt 3–" in texts(later) and "Sammanfattning" not in texts(later)
     assert "ingen publicerad checklista" in texts(draft_only) and DRAFT_SECRET not in texts(draft_only)
+
+
+async def test_reviewed_checklist_names_the_verified_file_and_current_buyer_answer_per_requirement(
+    db_session: AsyncSession, seeded: Seeded
+) -> None:
+    record = await published_checklist(db_session, seeded.notice.id)
+    assert record is not None
+    record.approved_at = record.published_at
+    checklist = Checklist.model_validate(record.payload)
+    first, second = checklist.requirements
+    annex = await add_document(
+        db_session, seeded.notice, ["Bilaga", second.citation.quote], filename="Prisbilaga.txt"
+    )
+    # The model named the main document and a different answer. Verification saved their real identities.
+    second.citation = second.citation.model_copy(
+        update={
+            "document": seeded.document.filename,
+            "document_id": str(annex.id),
+            "check": "moved",
+            "found_page": 2,
+        }
+    )
+    second.answer_citation = AnswerCitation(
+        answer=2, found_answer=3, answer_key="a" * 64, check="moved", quote="ställning ingår i anbudspriset"
+    )
+    record.payload = checklist.model_dump(mode="json")
+    await db_session.flush()
+
+    async with mcp_client(db_session) as client:
+        result = await client.call_tool(
+            "hamta_checklista", {"upphandling_id": str(seeded.notice.id), "avsnitt": "krav"}
+        )
+
+    text = texts(result)
+    assert "Granskad av inköp. Publicerad" in text and "Automatiskt publicerad" not in text
+    first_line, second_line = (line for line in text.splitlines() if line.startswith("- K"))
+    main_source = f"{seeded.document.filename} (dokument_id {seeded.document.id})"
+    assert f'{main_source}, s. 2 (kontrollerat): "{first.citation.quote}"' in first_line
+    assert (
+        f'{annex.filename} (dokument_id {annex.id}), s. 2 (kontrollerat): "{second.citation.quote}"'
+        in second_line
+    )
+    assert seeded.document.filename not in second_line
+    assert (
+        'Inköps publicerade svar 1 i e-Avrop (kontrollerat): "ställning ingår i anbudspriset"' in second_line
+    )
+
+
+async def test_checklist_keeps_historical_document_identity_and_reports_unconfirmed_sources(
+    db_session: AsyncSession, seeded: Seeded
+) -> None:
+    record = await published_checklist(db_session, seeded.notice.id)
+    assert record is not None
+    replacement = await add_document(
+        db_session, seeded.notice, ["Reviderat underlag"], filename=seeded.document.filename
+    )
+    seeded.document.superseded_by = replacement.id
+    checklist = Checklist.model_validate(record.payload)
+    first, second = checklist.requirements
+    # A previous version of the buyer's answer contained this text.
+    first.answer_citation = AnswerCitation(
+        answer=1, answer_key="a" * 64, check="verified", quote="ny prisuppgift"
+    )
+    second.citation = second.citation.model_copy(update={"document_id": str(uuid.uuid4())})
+    record.payload = checklist.model_dump(mode="json")
+    await db_session.flush()
+
+    async with mcp_client(db_session) as client:
+        result = await client.call_tool(
+            "hamta_checklista", {"upphandling_id": str(seeded.notice.id), "avsnitt": "krav"}
+        )
+
+    first_line, second_line = (line for line in texts(result).splitlines() if line.startswith("- K"))
+    assert (
+        f"{seeded.document.id}, äldre dokumentversion" in first_line and str(replacement.id) not in first_line
+    )
+    assert 'Hänvisningen till inköps publicerade svar kunde inte bekräftas: "ny prisuppgift"' in first_line
+    assert "Dokumentet kunde inte bekräftas" in second_line and "kontrollerat" not in second_line
 
 
 async def test_law_tools_return_citable_paragraphs(db_session: AsyncSession, seeded: Seeded) -> None:

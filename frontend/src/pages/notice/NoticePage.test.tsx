@@ -467,6 +467,29 @@ describe("NoticePage key dates", () => {
 });
 
 describe("NoticePage source dialog", () => {
+  it("opens the cited edition of an attachment even when the checklist's main file has the same page", async () => {
+    const main = noticeDetail.documents[0]!;
+    const attachment = { ...main, id: "cb208a5b-cbe6-46ef-a103-18c69cb5ab3f", filename: "Försäkringsbilaga.pdf" };
+    const [first, ...others] = checklistView.checklist.requirements;
+    const citation = { ...first!.citation, document: main.filename, document_id: attachment.id };
+    const checklist = { ...checklistView, checklist: { ...checklistView.checklist, requirements: [{ ...first!, citation }, ...others] } };
+    const sourcePath = `/api/notices/${NOTICE_ID}/documents/${attachment.id}/pages/4`;
+    const calls = mockApi([
+      ...baseRoutes(null),
+      noticeWith({ checklist, historical_documents: [attachment] }),
+      { method: "GET", path: sourcePath, body: { ...pageFour, document_id: attachment.id } },
+    ]);
+    renderApp(`/upphandlingar/${NOTICE_ID}`);
+
+    const link = await screen.findByRole("link", { name: /Ansvarsförsäkring om minst 5 miljoner kronor”, Försäkringsbilaga.pdf, s\. 4$/u });
+    expect(link).toHaveAttribute("href", expect.stringContaining(`dokument=${attachment.id}`));
+    await userEvent.click(link);
+    const dialog = await screen.findByRole("dialog", { name: "Källan i underlaget" });
+    expect(await within(dialog).findByText("Citatet står på sida 4 och är markerat nedan.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Källan hänvisar till en äldre dokumentversion.")).toBeInTheDocument();
+    expect(calls.filter((call) => call.path.includes("/pages/")).map((call) => call.path)).toEqual([sourcePath]);
+  });
+
   it("opens the cited page with the quote marked and says where the claim was shown", async () => {
     mockApi([...baseRoutes(null), noticeRoute, pageRoute(4)]);
     renderApp(`/upphandlingar/${NOTICE_ID}`);

@@ -35,10 +35,6 @@ async def list_documents(session: AsyncSession, notice_id: uuid.UUID) -> list[Do
     return list(result)
 
 
-async def get_document(session: AsyncSession, document_id: uuid.UUID) -> Document | None:
-    return await session.get(Document, document_id)
-
-
 async def has_published_checklist(session: AsyncSession, notice_id: uuid.UUID) -> bool:
     query = select(
         exists().where(ChecklistRecord.notice_id == notice_id, ChecklistRecord.status == PUBLISHED)

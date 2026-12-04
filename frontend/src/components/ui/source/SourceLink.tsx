@@ -47,13 +47,14 @@ export function SourceLink({
 }: SourceLinkProps) {
   const dialog = useOptionalSourceDialog();
   const page = citationPage(citation);
-  const pageDocumentName = useSourceDocumentName(documentId ?? citation.document_id);
-  const fileName = documentName ?? pageDocumentName;
+  const sourceDocumentId = citation.document_id ?? documentId;
+  const pageDocumentName = useSourceDocumentName(sourceDocumentId);
+  const fileName = pageDocumentName ?? (sourceDocumentId === documentId ? documentName : undefined);
 
   const onClick = (event: MouseEvent) => {
     if (!dialog || !isPlainClick(event)) return;
     event.preventDefault();
-    dialog.openSource({ noticeId, citation, claim, origin, documentId });
+    dialog.openSource({ noticeId, citation, claim, origin, documentId: sourceDocumentId });
   };
 
   const where = fileName ? `${fileName}, s. ${page}` : `s. ${page}`;
@@ -76,7 +77,7 @@ export function SourceLink({
 
   return (
     <Link
-      href={sourceHref(noticeId, citation, claim, documentId)}
+      href={sourceHref(noticeId, citation, claim, sourceDocumentId)}
       label={name}
       onClick={onClick}
       size="sm"

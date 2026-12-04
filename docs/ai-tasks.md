@@ -314,7 +314,8 @@ månad stämmer.
 **I webbappen** har varje påstående en diskret länk till sin källa på en egen rad: "Källa: 6.1
 Upphandlingsföreskrifter.pdf, s. 5", med filnamnet så att läsaren ser vilket dokument som gäller. Bara avvikelser får
 fler ord: ett citat på en annan sida visas som "…, s. 9 (AI angav 7)" och ett okontrollerat som "Hittades inte i
-underlaget". Länkens adress bär dokumentet (`?dokument=…`), så att den öppnar rätt fil även i en ny flik. På Start, där
+underlaget". Länkens adress bär det dokument-id som citatkontrollen hittade (`?dokument=…`), så att den öppnar rätt fil
+även i en ny flik. Källdialogen och samtalets utskrift märker ut äldre dokumentversioner. På Start, där
 sidan inte känner till dokumenten, står bara "s. 5". Kontrollen sammanfattas
 en gång per vy i ursprungsraden, till exempel "Alla 86 källhänvisningar hittades i underlaget" eller "84 av 86
 källhänvisningar hittades i underlaget · 2 hittades inte och behöver kontrolleras". Inköparen ser antalen under Inköp ›

@@ -81,6 +81,11 @@ describe("The conversation as a document (decision 0014)", () => {
       { id: "b", filename: "Bilaga 6.6 Krav.pdf", page_count: 3, empty_pages: 0, is_fictitious: true },
     ];
     expect(citationLine({ ...base, check: "verified", document_id: "b" }, documents)).toBe("s. 5 · Bilaga 6.6 Krav.pdf");
+    const old = { ...documents[1]!, historical: true };
+    expect(citationLine({ ...base, check: "verified", document: "Modellens namn.pdf", document_id: "b" }, [old]))
+      .toBe("s. 5 · Bilaga 6.6 Krav.pdf (äldre dokumentversion)");
+    expect(citationLine({ ...base, check: "verified", document: "Modellens namn.pdf", document_id: "c" }, documents))
+      .toBe("s. 5 · dokument-id c");
   });
 
   it("words a quote of inköp's answer by its entry, or that it was not found (decision 0018)", () => {

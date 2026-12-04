@@ -351,6 +351,7 @@ class NoticeDetail(NoticeSummary):
     estimated_value_sek: int | None
     cpv_labels: dict[str, str] = Field(default_factory=dict)  # code -> Swedish label, for known codes
     documents: list[DocumentInfo]  # the current documents; a file the source replaced is left out
+    historical_documents: list[DocumentInfo] = Field(default_factory=list)  # metadata for older citations
     # Files the source lists that were not read in, so the list above is never taken for all of them.
     unread_files: list[UnreadFile] = Field(default_factory=list)
     checklist: ChecklistView | None  # companies only see published checklists

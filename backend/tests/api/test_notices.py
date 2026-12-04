@@ -737,6 +737,8 @@ async def test_the_detail_names_unread_files_and_empty_pages_and_hides_replaced_
 
     assert body["unread_files"] == [{"filename": "Ritningar.zip", "reason": "Filformatet .zip stöds inte"}]
     assert [(item["filename"], item["empty_pages"]) for item in body["documents"]] == [("underlag.txt", 2)]
+    history = [(item["id"], item["filename"]) for item in body["historical_documents"]]
+    assert history == [(str(old.id), "gammal.txt")]
 
 
 async def test_the_detail_links_teds_notice_of_a_procurement_from_eavrop(
