@@ -222,6 +222,8 @@ export interface Persona {
 }
 
 export interface SessionView {
+  /** Public namespace for this visit or login; null while the client awaits its next session. */
+  conversation_scope: string | null;
   user: UserView | null;
   personas: Persona[];
   /** Lab companies to continue as (decision 0010); empty when the lab is off. */
@@ -755,6 +757,7 @@ export interface AskTurnIn {
  * continues the engine's conversation in Regelhjälpen, as RulesRequest.session_id.
  */
 export interface AskRequest {
+  conversation_scope?: string;
   question: string;
   notice_id: Uuid | null;
   history: AskTurnIn[];

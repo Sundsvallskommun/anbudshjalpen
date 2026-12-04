@@ -1,9 +1,9 @@
-import { screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnswerView } from "../api/types";
 import { saveConversations, type Turn } from "../components/ask/askAiState";
-import { answerNotInDocument, companyUser, NOTICE_ID, noticeDetail, profileChatView, publishedAnswer } from "../test/fixtures";
+import { answerNotInDocument, companyUser, NOTICE_ID, noticeDetail, profileChatView, publishedAnswer, session } from "../test/fixtures";
 import { baseRoutes, mockApi, renderApp } from "../test/render";
 import { answerCitationLine, citationLine } from "./AskAiExportPage";
 
@@ -20,7 +20,7 @@ const answerInDocument: AnswerView = {
 };
 
 function storeConversation(key: string, turns: Turn[]) {
-  saveConversations(companyUser.id, { [key]: turns });
+  saveConversations(session(companyUser).conversation_scope, { [key]: turns });
 }
 
 beforeEach(() => {
@@ -61,6 +61,37 @@ describe("The conversation as a document (decision 0014)", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Skriv ut eller spara som PDF" }));
     expect(print).toHaveBeenCalledOnce();
+  });
+
+  it("restores this login after reload and clears a previous login for the same persona", async () => {
+    const original = session(companyUser);
+    let active = original;
+    const question = "Vilka krav har vi gått igenom?";
+    storeConversation("general", [{ id: 1, question, profile: profileChatView, rules: null, answer: null, error: null }]);
+    mockApi([{ method: "GET", path: "/api/session", body: () => active }, ...baseRoutes(companyUser)]);
+    const print = "/fraga-ai/utskrift?amne=general";
+    renderApp(print);
+    expect(await screen.findByText(question)).toBeInTheDocument();
+
+    cleanup();
+    active = session(companyUser, [], "andra-inloggningen");
+    renderApp(print);
+    expect(await screen.findByText(/Det finns inga frågor och svar att skriva ut/u)).toBeInTheDocument();
+    expect(screen.queryByText(question)).not.toBeInTheDocument();
+  });
+
+  it("clears an open print view when another tab reports a new login for the same company", async () => {
+    let active = session(companyUser);
+    const question = "Vilka uppgifter har vi nyss lämnat?";
+    storeConversation("general", [{ id: 1, question, profile: profileChatView, rules: null, answer: null, error: null }]);
+    mockApi([{ method: "GET", path: "/api/session", body: () => active }, ...baseRoutes(companyUser)]);
+    renderApp("/fraga-ai/utskrift?amne=general");
+    expect(await screen.findByText(question)).toBeInTheDocument();
+
+    active = session(companyUser, [], "andra-inloggningen");
+    fireEvent(window, new StorageEvent("storage", { key: "anbudsklar.session-change", newValue: "nytt" }));
+    expect(await screen.findByText(/Det finns inga frågor och svar att skriva ut/u)).toBeInTheDocument();
+    expect(screen.queryByText(question)).not.toBeInTheDocument();
   });
 
   it("says when there is nothing to print", async () => {

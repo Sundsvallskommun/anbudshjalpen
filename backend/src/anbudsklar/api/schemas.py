@@ -84,6 +84,7 @@ class Persona(ApiModel):
 
 
 class SessionView(ApiModel):
+    conversation_scope: str  # public namespace for tab history, never a login credential
     user: UserView | None
     personas: list[Persona]
     # Lab companies to continue as (decision 0010); empty when the lab is off.
@@ -617,6 +618,7 @@ class AskRequest(ApiModel):
     """
 
     question: str = Field(min_length=3, max_length=2000)
+    conversation_scope: str | None = Field(default=None, max_length=128)
     notice_id: uuid.UUID | None = None
     history: list[AskTurnIn] = Field(default_factory=list, max_length=10)
     rules_session_id: uuid.UUID | None = None

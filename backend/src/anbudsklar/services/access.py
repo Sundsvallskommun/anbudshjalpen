@@ -22,10 +22,11 @@ class Viewer:
     user_id: uuid.UUID | None = None
     role: str | None = None
     company_id: uuid.UUID | None = None
+    unresolved_session: bool = False  # a presented login no longer identifies its company
 
     @classmethod
-    def anonymous(cls) -> Viewer:
-        return cls()
+    def anonymous(cls, *, unresolved_session: bool = False) -> Viewer:
+        return cls(unresolved_session=unresolved_session)
 
     @classmethod
     def for_user(cls, user: User) -> Viewer:

@@ -117,6 +117,7 @@ describe("Fråga AI (decision 0014)", () => {
       question: "Vilka försäkringar måste vi ha?",
       notice_id: NOTICE_ID,
       history: [],
+      conversation_scope: session(companyUser).conversation_scope,
       rules_session_id: null,
     });
     expect(within(panel).getByRole("textbox")).toHaveTextContent("");
@@ -151,7 +152,7 @@ describe("Fråga AI (decision 0014)", () => {
     const { answer_citations: _dropped, ...older } = answerInDocument.answer;
     window.sessionStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ owner: companyUser.id, places: {
+      JSON.stringify({ owner: session(companyUser).conversation_scope, places: {
         [`notice:${NOTICE_ID}`]: [
           { id: 1, question: "Vilka försäkringar måste vi ha?", answer: { ...answerInDocument, answer: older }, rules: null, error: null },
         ],
@@ -184,6 +185,7 @@ describe("Fråga AI (decision 0014)", () => {
       question: "Hur stor ska den vara?",
       notice_id: NOTICE_ID,
       history: [{ question: "Vilka försäkringar måste vi ha?", answer: answerInDocument.answer.answer, subject: "underlag" }],
+      conversation_scope: session(companyUser).conversation_scope,
       rules_session_id: null,
     });
   });
@@ -203,7 +205,7 @@ describe("Fråga AI (decision 0014)", () => {
     const answer = await screen.findByRole("article", { name: "Svar på: Hur lång är avtalsspärren?" }, { timeout: 4000 });
     expect(await within(answer).findByText("Avtalsspärren är tio dagar när tilldelningsbeslutet skickas elektroniskt.", {}, { timeout: 4000 })).toBeInTheDocument();
     expect(within(answer).getByText("LOU 20 kap. 1 § · Avtalsspärr")).toBeInTheDocument();
-    expect(calls.find((call) => call.path === ASK)?.body).toEqual({ question: "Hur lång är avtalsspärren?", notice_id: null, history: [], rules_session_id: null });
+    expect(calls.find((call) => call.path === ASK)?.body).toEqual({ question: "Hur lång är avtalsspärren?", notice_id: null, history: [], conversation_scope: session(companyUser).conversation_scope, rules_session_id: null });
   });
 
   it("answers a general question on a notice page about the rules, in the same conversation, and says so", async () => {
@@ -339,7 +341,7 @@ describe("Fråga AI (decision 0014)", () => {
     expect(within(answer).getByText("1 upphandling verkar passa er nu.")).toBeInTheDocument();
     // The tools fold into the design system's summary, the last one showing.
     expect(within(answer).getByRole("button", { name: /Spara profilen/u, expanded: false })).toBeInTheDocument();
-    expect(calls.find((call) => call.path === ASK)?.body).toEqual({ question: "Vi har numera tolv anställda", notice_id: null, history: [], rules_session_id: null });
+    expect(calls.find((call) => call.path === ASK)?.body).toEqual({ question: "Vi har numera tolv anställda", notice_id: null, history: [], conversation_scope: session(companyUser).conversation_scope, rules_session_id: null });
   });
 
   it("clears conversations, unsent text and outgoing context when a shared tab changes users", async () => {
@@ -356,7 +358,7 @@ describe("Fråga AI (decision 0014)", () => {
       { method: "POST", path: ASK, body: fromRules },
     ]);
     const previous = "Vilka regler gäller för vår plan?";
-    saveConversations(companyUser.id, { general: [{ id: 1, question: previous, rules: rulesView, answer: null, profile: null, error: null }] });
+    saveConversations(session(companyUser).conversation_scope, { general: [{ id: 1, question: previous, rules: rulesView, answer: null, profile: null, error: null }] });
     renderApp("/upphandlingar");
     const panel = await openPanel();
     await within(panel).findByText(previous);

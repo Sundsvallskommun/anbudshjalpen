@@ -156,7 +156,9 @@ publicerade.
 
 ## Dataskydd i designen
 
-- Ett företag kommer bara åt sina egna profiler, träffar, påminnelser och svar. Fråga AI tömmer historik och oskickad text vid användarbyte eller utloggning.
+- Ett företag kommer bara åt sina egna profiler, träffar, påminnelser och svar. Fråga AI knyter flikens historik till en offentlig samtalsidentitet som byts vid varje inloggning
+  och utloggning. En omladdning i samma session behåller samtalet. Om en annan flik har loggat in igen med samma
+  företag töms tidigare historik och oskickad text. Frågor från en äldre session behöver skickas på nytt.
 - Inköp ser av företagens profiler bara det matchningen läser, och bara som svar på ett tänkt uppdrag under Möjliga
   anbudsgivare: namn, CPV-koder, kommuner, antal anställda och de ord i beskrivningen som uppdraget delar. Aldrig
   beskrivningen i sin helhet, omsättningen, försäkringen eller referenserna, och aldrig företagens träffar, frågor eller
@@ -164,8 +166,10 @@ publicerade.
 - Anbudsutkast sparas inte. Utkastet hanteras i minnet, skickas till motorn och slängs efter granskningen.
 - Frågor om ett underlag sparas för inköparens sammanställning, som aldrig visar vilket företag som frågade. Exempel på
   frågor visas först efter sista anbudsdag. Frågor som ställs efter sista anbudsdag sparas inte, och inte heller
-  inköparens egna provfrågor. I ett selektivt förfarande pågår anbudstiden efter sista dag för anbudsansökan, så där
-  krävs ett källbelagt fullständigt datum för sista anbudsdag i den publicerade checklistan. Fram till dess visas bara antal.
+  inköparens egna provfrågor. Om en fråga kommer från en utgången session eller företaget gallras medan motorn
+  svarar behålls bara antal och svarskategori. En besökare som ställer en fråga anonymt kan bidra med ett exempel.
+  I ett selektivt förfarande krävs ett källbelagt fullständigt datum för sista anbudsdag i den publicerade
+  checklistan. Fram till dess visas bara antal.
 - Inköps publicerade svar på leverantörernas frågor i e-Avrop sparas utan vem som frågade: insamlaren läser bara
   frågeloggen, som saknar namn, aldrig e-postloggarna bredvid den, och sparar bara besvarade frågor
   ([beslut 0013](decisions/0013-fragor-och-svar-fran-eavrop.md)). Svaren är samma offentliga uppgifter som
@@ -183,6 +187,7 @@ publicerade.
 
 - Strikt Content Security Policy utan `unsafe-inline`, och appen får inte visas i en ram.
 - Varje ändrande anrop måste komma från appens eget ursprung (`PUBLIC_URL`).
+- Anonyma besök får en separat kaka för Fråga AI. Den rensas vid inloggning och utloggning. Den inloggades samtalsidentitet ger inga behörigheter.
 - Sessionscookien är `HttpOnly` och `SameSite=Lax`, och `Secure` när `COOKIE_SECURE=true`.
 - MCP-servern kräver en nyckel. Utan konfigurerade nycklar svarar den 503.
 - Anrop som kostar AI har gränser per IP-adress, och högst fyra AI-anrop från webbappen körs samtidigt. Gränserna står
