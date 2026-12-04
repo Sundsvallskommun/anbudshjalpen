@@ -116,16 +116,33 @@ export function useReviewRequired(): boolean {
 }
 
 export function useSession() {
-  return useQuery({ queryKey: keys.session, queryFn: () => api.get<SessionView>("/api/session") });
+  return useQuery({ queryKey: keys.session, queryFn: () => api.get<SessionView>("/api/session"), refetchOnWindowFocus: "always" });
+}
+
+const SESSION_CHANGED = "anbudsklar.session-change";
+
+export function observeSessionChanges(client: QueryClient) {
+  const changed = (event: StorageEvent) => {
+    if (event.key === SESSION_CHANGED) void resetForNewUser(client, undefined, false);
+  };
+  window.addEventListener("storage", changed);
+  return () => window.removeEventListener("storage", changed);
 }
 
 /** Everything a user sees depends on who they are, so a login or logout refetches it all. */
-async function resetForNewUser(client: QueryClient, session: SessionView | undefined) {
+async function resetForNewUser(client: QueryClient, session: SessionView | undefined, notify = true) {
+  if (notify) {
+    try {
+      localStorage.setItem(SESSION_CHANGED, crypto.randomUUID());
+    } catch {
+      // Storage can be blocked. Focusing the tab also refreshes its session.
+    }
+  }
   // Keep the session query itself: each mounted reader must observe the identity change immediately.
   await client.cancelQueries({ queryKey: keys.session, exact: true });
   client.removeQueries({ predicate: (query) => query.queryKey[0] !== "config" && query.queryKey[0] !== "session" });
   client.setQueryData<SessionView>(keys.session, (previous) =>
-    session ?? (previous ? { ...previous, user: null, lab_companies: [] } : undefined),
+    session ?? (previous ? { ...previous, user: null, conversation_scope: null, lab_companies: [] } : undefined),
   );
   await client.invalidateQueries({ queryKey: keys.session });
 }
@@ -308,16 +325,22 @@ export function useUpdateProfile() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (update: CompanyUpdate) => api.put<ProfileSaved>("/api/profile", update),
-    onSuccess: async (saved) => {
+    onMutate: () => conversationScope(client),
+    onSuccess: async (saved, _update, owner) => {
       const { fitting_notices: _count, ...profile } = saved;
-      await afterProfileSaved(client, profile);
+      await afterProfileSaved(client, profile, owner);
     },
   });
 }
 
 /** After the profile was saved, from the form or from Fråga AI: show it, and refetch what its fit decides. */
-async function afterProfileSaved(client: QueryClient, profile: CompanyView) {
-  if (client.getQueryData<SessionView>(keys.session)?.user?.company?.id !== profile.id) return;
+function conversationScope(client: QueryClient) {
+  return client.getQueryData<SessionView>(keys.session)?.conversation_scope;
+}
+
+async function afterProfileSaved(client: QueryClient, profile: CompanyView, owner: string | null | undefined) {
+  const session = client.getQueryData<SessionView>(keys.session);
+  if (!owner || session?.conversation_scope !== owner || session.user?.company?.id !== profile.id) return;
   client.setQueryData<CompanyView>(keys.profile, profile);
   await Promise.all([
     client.invalidateQueries({ queryKey: keys.matches, exact: true }),
@@ -332,8 +355,9 @@ export function useProfileChat() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (request: ProfileChatRequest) => api.post<ProfileChatView>("/api/profile/chat", request),
-    onSuccess: async (view) => {
-      if (view.profile) await afterProfileSaved(client, view.profile);
+    onMutate: () => conversationScope(client),
+    onSuccess: async (view, _request, owner) => {
+      if (view.profile) await afterProfileSaved(client, view.profile, owner);
     },
   });
 }
@@ -419,8 +443,9 @@ export function useAsk() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (request: AskRequest) => api.post<AskView>("/api/ask", request),
-    onSuccess: async (view) => {
-      if (view.profile?.profile) await afterProfileSaved(client, view.profile.profile);
+    onMutate: () => conversationScope(client),
+    onSuccess: async (view, _request, owner) => {
+      if (view.profile?.profile) await afterProfileSaved(client, view.profile.profile, owner);
     },
   });
 }

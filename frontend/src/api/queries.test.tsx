@@ -222,12 +222,12 @@ describe("useUpdateProfile", () => {
     public_references: profile.public_references,
   };
 
-  it("keeps the next company's profile when the previous save finishes after a switch", async () => {
+  it.each([labUser, companyUser])("keeps the new login's profile when an earlier save finishes", async (nextUser) => {
     const { client, wrapper } = setup();
     client.setQueryData(keys.session, session(companyUser));
-    const nextProfile = { ...profile, id: labUser.company!.id, name: labUser.company!.name };
+    const nextProfile = { ...profile, id: nextUser.company!.id, name: nextUser.company!.name, description: "Den senaste profilen." };
     mockApi([{ method: "PUT", path: "/api/profile", body: () => {
-      client.setQueryData(keys.session, session(labUser));
+      client.setQueryData(keys.session, session(nextUser, [], "ny-session"));
       client.setQueryData(keys.profile, nextProfile);
       return { ...profile, fitting_notices: 2 } satisfies ProfileSaved;
     } }]);
