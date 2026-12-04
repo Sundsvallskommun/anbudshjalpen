@@ -17,11 +17,11 @@ from anbudsklar.config import Settings
 from anbudsklar.contracts import Checklist, DocumentSet, NoticeContext, PublishedAnswerInput
 from anbudsklar.ingest.common import IngestError
 from anbudsklar.models import AppSetting, ChecklistRecord, Document, JobRun, Notice, PublishedAnswer
+from anbudsklar.search.checklists import checklist_payload
 from anbudsklar.services.background import interpret_in_background
 from anbudsklar.services.checklists import (
     MAX_INTERPRET_ATTEMPTS,
     SUPERSEDED_NOTE,
-    checklist_payload,
     interpret_changed,
     interpret_document,
     interpret_pending,

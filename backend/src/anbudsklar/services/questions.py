@@ -15,15 +15,17 @@ from anbudsklar.documents.bundle import PageRef, build_document_set
 from anbudsklar.documents.citations import verify_answer
 from anbudsklar.documents.store import current_documents, load_paged_documents
 from anbudsklar.models import Document, Notice, QuestionLog
+from anbudsklar.search.checklists import checklist_payload
 from anbudsklar.search.queries import search_document
 from anbudsklar.services.access import Viewer
 from anbudsklar.services.ai_usage import TokenPrices, record_call, usage_view
 from anbudsklar.services.answers import answer_inputs
-from anbudsklar.services.checklists import checklist_payload, tender_deadline, visible_checklist
+from anbudsklar.services.checklists import visible_checklist
 from anbudsklar.services.contexts import notice_context, unread_filenames
 from anbudsklar.services.dates import utcnow
+from anbudsklar.services.deadlines import question_deadline, tender_deadline
 from anbudsklar.services.errors import ConflictError
-from anbudsklar.services.notices import first_document, formal_question_url, get_notice, question_deadline
+from anbudsklar.services.notices import first_document, formal_question_url, get_notice
 from anbudsklar.services.tools import engine_tools, tool_use
 
 # Earlier turns sent to the engine, newest first, until this many characters. The model

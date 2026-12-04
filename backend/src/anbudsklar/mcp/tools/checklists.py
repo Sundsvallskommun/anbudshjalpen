@@ -22,9 +22,10 @@ from anbudsklar.mcp.output import (
     format_datetime,
     more_hint,
 )
-from anbudsklar.mcp.reads import get_document, latest_published_checklist
+from anbudsklar.mcp.reads import get_document
 from anbudsklar.mcp.tools.common import READ_ONLY, Offset, UpphandlingId, notice_label, require_notice
 from anbudsklar.models import ChecklistRecord, Document, Notice
+from anbudsklar.search.checklists import published_checklist
 
 ChecklistPart = Literal["alla", "datum", "krav", "bilagor", "utvardering", "begrepp"]
 Avsnitt = Annotated[
@@ -80,7 +81,7 @@ def register(server: FastMCP, ctx: ToolContext) -> None:
     ) -> str:
         async with ctx.session() as session:
             notice = await require_notice(session, upphandling_id)
-            record = await latest_published_checklist(session, notice.id)
+            record = await published_checklist(session, notice.id)
             if record is None:
                 return (
                     f"Det finns ingen publicerad checklista för {notice_label(notice)} ännu. Inköp granskar "

@@ -155,6 +155,9 @@ För en matchningsnotis bekräftar worker mottagaren i databasen när SMTP har t
 före överlämningen försöker nästa körning igen. Ett avbrott mellan SMTP:s kvittens och databasens commit kan
 ge ett extra mejl. Äldre registrerade utskick behåller sin status.
 
+En ändrad frist i TED, e-Avrop eller en publicerad checklista flyttar väntande påminnelser i samma transaktion.
+När worker startar stämmer den också av äldre väntande påminnelser. Egna påminnelser med en vald tid behåller den.
+
 När worker startar läser den in CPV-listan och LOU om tabellerna är tomma, och kommunens styrdokument varje gång, så
 att en ändrad fil följer med driftsättningen.
 

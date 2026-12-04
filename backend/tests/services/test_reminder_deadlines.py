@@ -8,12 +8,20 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.api.schemas import ReminderRequest
+from anbudsklar.config import Settings
 from anbudsklar.contracts import Checklist
-from anbudsklar.models import Notice
+from anbudsklar.ingest.notices import NoticeValues, save_notice
+from anbudsklar.models import Notice, Reminder
+from anbudsklar.services.checklists import publish_pending
 from anbudsklar.services.dates import STOCKHOLM, end_of_local_day
+from anbudsklar.services.deadlines import (
+    planned_due_at,
+    reconcile_pending_reminders,
+    reminder_deadline,
+)
 from anbudsklar.services.errors import InvalidInputError
-from anbudsklar.services.reminders import create_reminder, reminder_deadline
-from api.factories import demo_checklist, seed_demo
+from anbudsklar.services.reminders import create_reminder, send_due_reminders
+from api.factories import RecordingMailer, add_checklist, demo_checklist, seed_demo
 
 QUESTIONS = date(2026, 10, 30)
 TENDERS = date(2026, 11, 9)
@@ -119,3 +127,51 @@ async def test_no_anbudsansokan_reminder_for_a_tender_deadline(db_session: Async
             ReminderRequest(kind="anbudsansokan"),
             datetime.now(STOCKHOLM),
         )
+
+
+@pytest.mark.parametrize("shift", [-10, 5])
+async def test_import_moves_the_saved_send_time_and_the_worker_sends_on_the_new_day(
+    db_session: AsyncSession, shift: int
+) -> None:
+    demo = await seed_demo(db_session)
+    now = planned_due_at(demo.fragestopp - timedelta(days=14))
+    request = ReminderRequest(kind="fragestopp")
+    view = await create_reminder(db_session, demo.company_user.id, demo.notice.id, request, now)
+    changed = demo.fragestopp + timedelta(days=shift)
+    values = NoticeValues(
+        source="eavrop",
+        external_id="TEST-1",
+        title="Fiktiv upphandling",
+        notice_type="contract",
+        status="open",
+        raw={},
+        deadline_at=demo.notice.deadline_at,
+        question_deadline_at=end_of_local_day(changed),
+    )
+    await save_notice(db_session, demo.notice, values, now)
+    saved = await db_session.get_one(Reminder, view.id)
+    assert saved.due_at == planned_due_at(changed)
+    mail = RecordingMailer()
+    stats = await send_due_reminders(db_session, mail, Settings(), saved.due_at)
+    assert stats["sent"] == 1
+    assert len(mail.sent) == 1
+
+
+async def test_automatic_publication_and_startup_correct_pending_send_times(db_session: AsyncSession) -> None:
+    demo = await seed_demo(db_session)
+    now = planned_due_at(demo.fragestopp - timedelta(days=14))
+    reminder = await create_reminder(
+        db_session, demo.company_user.id, demo.notice.id, ReminderRequest(kind="fragestopp"), now
+    )
+    changed = demo.fragestopp - timedelta(days=7)
+    await add_checklist(
+        db_session, demo.notice, demo.document, demo_checklist(changed, demo.deadline), status="draft"
+    )
+    assert await publish_pending(db_session) == 1
+    saved = await db_session.get_one(Reminder, reminder.id)
+    assert saved.due_at == planned_due_at(changed)
+    # A row saved by an older worker before deadline changes were propagated.
+    saved.due_at = reminder.due_at
+    await db_session.flush()
+    await reconcile_pending_reminders(db_session, now)
+    assert saved.due_at == planned_due_at(changed)

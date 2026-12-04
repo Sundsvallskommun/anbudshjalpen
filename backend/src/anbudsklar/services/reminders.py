@@ -12,22 +12,22 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Mapping
-from datetime import date, datetime, time, timedelta
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.api.schemas import ReminderRequest, ReminderView
 from anbudsklar.config import Settings
-from anbudsklar.contracts import Checklist, deadline_kind
 from anbudsklar.models import ChecklistRecord, Notice, Reminder, User
-from anbudsklar.services.checklists import (
-    checklist_payload,
-    key_date,
-    published_checklist,
-    published_checklists,
+from anbudsklar.search.checklists import checklist_payload, published_checklists
+from anbudsklar.services.dates import STOCKHOLM, local_date
+from anbudsklar.services.deadlines import (
+    deadline_at_for,
+    derived_due_at,
+    planned_due_at,
+    reminder_deadline,
 )
-from anbudsklar.services.dates import STOCKHOLM, end_of_local_day, local_date, local_datetime
 from anbudsklar.services.errors import InvalidInputError, NotFoundError
 from anbudsklar.services.notices import get_notice, notice_url, page_url
 from anbudsklar.visibility import shown_notices
@@ -35,66 +35,7 @@ from anbudsklar.worker.mail import REMINDER_LABELS, Mailer, MailError, reminder_
 
 logger = logging.getLogger(__name__)
 
-REMINDER_LEAD = timedelta(days=2)
-REMINDER_TIME = time(8, 0)
 SEND_BATCH_SIZE = 100
-DERIVED_KINDS = ("fragestopp", "sista_anbudsdag", "anbudsansokan")
-
-
-def planned_due_at(deadline: date) -> datetime:
-    """Two days before the deadline at 08:00 Stockholm time."""
-
-    return local_datetime(deadline - REMINDER_LEAD, REMINDER_TIME)
-
-
-def derived_due_at(deadline: date, now: datetime) -> datetime:
-    """Two days before the deadline at 08:00 Stockholm time, or now if that moment has passed."""
-
-    return max(planned_due_at(deadline), now)
-
-
-def reminder_deadline(notice: Notice, kind: str, checklist: Checklist | None) -> datetime | None:
-    """The deadline a reminder of this kind follows, as a moment; None for "egen" and unknown ones.
-
-    A date the source itself states comes first: the notice's deadline for sista anbudsdag,
-    and e-Avrop's last day for questions for frågestopp. Then the published checklist's
-    date, because inköp has reviewed it; the notice's own deadline backs up sista
-    anbudsdag, and gives it its time of day when it falls on the same day. A date without a
-    time of day lasts until that day ends in Stockholm, since it names the last day on which
-    something may be done.
-
-    When the notice's deadline is the last day for anbudsansökan, only an "anbudsansokan"
-    reminder follows it, and sista anbudsdag is known from the checklist alone.
-    """
-
-    if kind not in DERIVED_KINDS:
-        return None
-    own_kind = "sista_anbudsdag" if deadline_kind(notice.deadline_kind) == "tender" else "anbudsansokan"
-    own = notice.deadline_at if kind == own_kind else None
-    if kind == "anbudsansokan":
-        return own  # no checklist names it
-    if kind == "fragestopp" and notice.question_deadline_at is not None:
-        return notice.question_deadline_at  # the source's own date, as the end of that day
-    day = key_date(checklist, kind) if checklist else None
-    if day is None:
-        return own
-    if own is not None and local_date(own) == day:
-        return own
-    return end_of_local_day(day)
-
-
-async def deadline_at_for(session: AsyncSession, notice: Notice, kind: str) -> datetime | None:
-    if kind not in DERIVED_KINDS:
-        return None
-    record = await published_checklist(session, notice.id)
-    return reminder_deadline(notice, kind, checklist_payload(record) if record else None)
-
-
-async def deadline_for(session: AsyncSession, notice: Notice, kind: str) -> date | None:
-    """The calendar day of the deadline, which the send time is planned from."""
-
-    deadline_at = await deadline_at_for(session, notice, kind)
-    return local_date(deadline_at) if deadline_at else None
 
 
 async def create_reminder(
@@ -218,36 +159,6 @@ async def send_due_reminders(
         await session.commit()
         sent += 1
     return {"sent": sent, "failed": failed, "rescheduled": rescheduled}
-
-
-async def reschedule_for_notice(session: AsyncSession, notice_id: uuid.UUID, now: datetime) -> int:
-    """Move unsent frågestopp, sista anbudsdag and anbudsansökan reminders to follow the current deadlines.
-
-    Called when a checklist is published or withdrawn. A reminder whose deadline is no
-    longer known keeps its time; the mail then names no date.
-    """
-
-    notice = await get_notice(session, notice_id)
-    reminders = (
-        await session.scalars(
-            select(Reminder).where(
-                Reminder.notice_id == notice.id,
-                Reminder.sent_at.is_(None),
-                Reminder.kind.in_(DERIVED_KINDS),
-            )
-        )
-    ).all()
-    moved = 0
-    for reminder in reminders:
-        deadline = await deadline_for(session, notice, reminder.kind)
-        if deadline is None:
-            continue
-        due_at = derived_due_at(deadline, now)
-        if due_at != reminder.due_at:
-            reminder.due_at = due_at
-            moved += 1
-    await session.flush()
-    return moved
 
 
 def _due_at(request: ReminderRequest, deadline_at: datetime | None, now: datetime) -> datetime:

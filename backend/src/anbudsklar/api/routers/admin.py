@@ -41,7 +41,7 @@ from anbudsklar.api.schemas import (
     SupplierSearch,
 )
 from anbudsklar.api.uploads import UPLOAD_OPENAPI, read_upload
-from anbudsklar.services import checklists, insights, jobs, notices, reminders, suppliers
+from anbudsklar.services import checklists, insights, jobs, notices, suppliers
 from anbudsklar.services.access import Viewer
 from anbudsklar.services.ai_usage import DEFAULT_DAYS, MAX_DAYS, token_prices, usage_summary
 from anbudsklar.services.app_settings import get_app_settings, save_app_settings
@@ -86,7 +86,6 @@ async def publish_checklist(checklist_id: uuid.UUID, session: SessionDep) -> Che
     """Companies, MCP and draft review see it from now on; deadline reminders follow its dates."""
 
     record = await checklists.publish_checklist(session, checklist_id)
-    await reminders.reschedule_for_notice(session, record.notice_id, utcnow())
     await session.commit()
     return checklists.to_checklist_view(record)
 
@@ -98,7 +97,6 @@ async def withdraw_checklist(
     """Take a published checklist back, with the reason. It can then be corrected and published again."""
 
     record = await checklists.withdraw_checklist(session, checklist_id, body.note)
-    await reminders.reschedule_for_notice(session, record.notice_id, utcnow())
     await session.commit()
     return checklists.to_checklist_view(record)
 

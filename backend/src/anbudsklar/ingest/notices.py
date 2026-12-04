@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from anbudsklar.contracts import DeadlineKind
 from anbudsklar.ingest.common import Outcome, assign_changed
 from anbudsklar.models import Notice
+from anbudsklar.services.deadlines import reschedule_for_notices
 
 STOCKHOLM = ZoneInfo("Europe/Stockholm")
 
@@ -97,10 +98,22 @@ async def notices_by_external_id(
     return {notice.external_id: notice for notice in result}
 
 
-def save_notice(session: AsyncSession, existing: Notice | None, values: NoticeValues) -> Outcome:
+async def save_notice(
+    session: AsyncSession, existing: Notice | None, values: NoticeValues, now: datetime
+) -> Outcome:
     """Insert a new notice or update the changed columns of an existing one (flush is the caller's)."""
 
     if existing is None:
         session.add(Notice(**values.columns()))
         return "inserted"
-    return "updated" if assign_changed(existing, values.columns()) else "unchanged"
+    deadlines_changed = (existing.deadline_at, existing.deadline_kind, existing.question_deadline_at) != (
+        values.deadline_at,
+        values.deadline_kind,
+        values.question_deadline_at,
+    )
+    if not assign_changed(existing, values.columns()):
+        return "unchanged"
+    if deadlines_changed:
+        await session.flush()
+        await reschedule_for_notices(session, [existing.id], now)
+    return "updated"

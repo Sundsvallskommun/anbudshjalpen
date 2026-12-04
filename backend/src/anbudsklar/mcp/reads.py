@@ -15,9 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.documents.store import is_current
 from anbudsklar.models import ChecklistRecord, CpvCode, Document, Notice
+from anbudsklar.search.checklists import PUBLISHED
 from anbudsklar.visibility import is_shown
-
-PUBLISHED = "published"
 
 
 async def get_notice(session: AsyncSession, notice_id: uuid.UUID) -> Notice | None:
@@ -38,18 +37,6 @@ async def list_documents(session: AsyncSession, notice_id: uuid.UUID) -> list[Do
 
 async def get_document(session: AsyncSession, document_id: uuid.UUID) -> Document | None:
     return await session.get(Document, document_id)
-
-
-async def latest_published_checklist(session: AsyncSession, notice_id: uuid.UUID) -> ChecklistRecord | None:
-    """Only published checklists: drafts have not been reviewed by inköp yet."""
-
-    result = await session.scalars(
-        select(ChecklistRecord)
-        .where(ChecklistRecord.notice_id == notice_id, ChecklistRecord.status == PUBLISHED)
-        .order_by(ChecklistRecord.published_at.desc().nulls_last(), ChecklistRecord.created_at.desc())
-        .limit(1)
-    )
-    return result.first()
 
 
 async def has_published_checklist(session: AsyncSession, notice_id: uuid.UUID) -> bool:

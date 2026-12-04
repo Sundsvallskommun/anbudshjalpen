@@ -824,7 +824,7 @@ async def _store_procurement(
     values = map_procurement(
         procurement, settings, now=now, list_url=list_url, list_updated=list_updated, ted=ted
     )
-    stats.record(save_notice(session, existing, values))
+    stats.record(await save_notice(session, existing, values, now))
     await session.flush()
     if existing is None:
         existing = (await notices_by_external_id(session, SOURCE, [values.external_id]))[values.external_id]

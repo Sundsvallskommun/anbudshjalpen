@@ -87,6 +87,6 @@ async def test_turning_the_review_off_publishes_what_waits_and_what_comes(
 
 
 def demo_checklist(demo: Demo):
-    from anbudsklar.services.checklists import checklist_payload
+    from anbudsklar.search.checklists import checklist_payload
 
     return checklist_payload(demo.checklist)
