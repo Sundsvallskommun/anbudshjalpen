@@ -481,13 +481,61 @@ def test_verify_review_checks_quotes_against_the_draft() -> None:
             RequirementCheck(requirement_id="K4", status="saknas", comment="Inget i utkastet."),
         ],
     )
-    checks = verify_review(review, draft).checks
+    result = verify_review(review, draft, ["K1", "K2", "K3", "K4"])
+    checks = result.checks
+    assert [check.status for check in checks] == ["obevisat", "uppfyllt", "oklart", "saknas"]
+    assert "1 behöver kontrolleras manuellt" in result.summary
     assert [(c.draft_check, c.draft_page) for c in checks] == [
         ("verified", 2),
         ("moved", 3),
         ("unverified", 2),
         (None, None),
     ]
+
+
+@pytest.mark.parametrize(
+    ("returned", "expected"),
+    [
+        ([], ["oklart", "oklart"]),
+        (["K1"], ["uppfyllt", "oklart"]),
+        (["K1", "K1", "K2"], ["oklart", "uppfyllt"]),
+        (["okänt", "K2"], ["oklart", "uppfyllt"]),
+    ],
+)
+def test_review_covers_each_published_requirement_once(returned: list[str], expected: list[str]) -> None:
+    quote = "Vi bifogar två referensuppdrag."
+    result = verify_review(
+        ReviewResult(
+            summary="Alla krav ser bra ut.",
+            checks=[
+                RequirementCheck(
+                    requirement_id=key, status="uppfyllt", comment="Finns.", draft_quote=quote, draft_page=1
+                )
+                for key in returned
+            ],
+        ),
+        [quote],
+        ["K1", "K2"],
+    )
+    assert [check.requirement_id for check in result.checks] == ["K1", "K2"]
+    assert [check.status for check in result.checks] == expected
+    assert result.summary != "Alla krav ser bra ut."
+
+
+def test_positive_review_needs_a_verifiable_quote() -> None:
+    result = verify_review(
+        ReviewResult(
+            summary="",
+            checks=[
+                RequirementCheck(
+                    requirement_id="K1", status="uppfyllt", comment="Finns.", draft_check="verified"
+                )
+            ],
+        ),
+        ["Ett fiktivt anbud."],
+        ["K1"],
+    )
+    assert (result.checks[0].status, result.checks[0].draft_check) == ("oklart", None)
 
 
 def test_summarize_counts_unchecked_as_unverified() -> None:

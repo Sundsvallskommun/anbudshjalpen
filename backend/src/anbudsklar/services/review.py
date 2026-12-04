@@ -46,12 +46,17 @@ async def review_draft(
             "Upphandlingen har ingen publicerad checklista ännu, så utkastet kan inte granskas."
         )
 
-    pages = await _extract(data, mimetype, filename)
     checklist = checklist_payload(record)
+    requirement_ids = [item.id for item in checklist.requirements]
+    if len(set(requirement_ids)) != len(requirement_ids):
+        raise ConflictError(
+            "Flera krav i checklistan har samma id. Inköp behöver rätta checklistan före granskning."
+        )
+    pages = await _extract(data, mimetype, filename)
     result, run = await engine.review_draft(checklist, PagedDocument(filename=filename, pages=pages))
     await record_call(session, Task.REVIEW_DRAFT, run, notice_id=notice.id)
     return ReviewView(
-        result=verify_review(result, pages),
+        result=verify_review(result, pages, requirement_ids),
         requirement_titles={requirement.id: requirement.title for requirement in checklist.requirements},
         engine=run.engine,
         usage=usage_view(run, prices),

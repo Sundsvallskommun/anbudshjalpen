@@ -23,8 +23,7 @@ export type ReviewGroupId = "atgarda" | "kontrollera" | "bra" | "uppdraget" | "v
 
 export interface ReviewItem {
   check: RequirementCheck;
-  /** The checklist's requirement, or null when the checklist no longer has it. */
-  requirement: Requirement | null;
+  requirement: Requirement;
   title: string;
 }
 
@@ -100,22 +99,25 @@ function examples(items: readonly ReviewItem[]): string | null {
 }
 
 /** The review's rows in their groups, every group present (possibly empty), in reading order. */
-export function reviewGroups(view: ReviewView, checklist: Checklist | null): ReviewGroup[] {
-  const requirements = new Map(checklist?.requirements.map((requirement, index) => [requirement.id, { requirement, index }]));
-  const items = view.result.checks
-    .map((check) => {
-      const known = requirements.get(check.requirement_id);
-      const title = known
-        ? splitTitleAndBody(known.requirement.title, known.requirement.plain_language).title
-        : (view.requirement_titles[check.requirement_id] ?? check.requirement_id);
-      return { item: { check, requirement: known?.requirement ?? null, title }, index: known?.index ?? Number.MAX_SAFE_INTEGER };
-    })
-    .sort((a, b) => STATUS_ORDER[a.item.check.status] - STATUS_ORDER[b.item.check.status] || a.index - b.index)
-    .map(({ item }) => item);
+export function reviewGroups(view: ReviewView, checklist: Checklist): ReviewGroup[] {
+  const checks = new Map(view.result.checks.map((check) => [check.requirement_id, check]));
+  const items = checklist.requirements.map((requirement): ReviewItem => {
+    // The checklist on screen can have changed since the draft was reviewed.
+    const check = checks.get(requirement.id) ?? {
+      requirement_id: requirement.id,
+      status: "oklart",
+      comment: "Det här kravet saknar en bedömning i granskningen.",
+      draft_quote: null,
+      draft_page: null,
+      draft_check: null,
+    };
+    return { check, requirement, title: splitTitleAndBody(requirement.title, requirement.plain_language).title };
+  });
+  items.sort((a, b) => STATUS_ORDER[a.check.status] - STATUS_ORDER[b.check.status]);
 
   return REVIEW_GROUP_ORDER.map((id) => {
     const { describe, ...group } = GROUPS[id];
-    const members = items.filter((item) => groupOf(item.check.status, item.requirement?.kind ?? "skallkrav") === id);
+    const members = items.filter((item) => groupOf(item.check.status, item.requirement.kind) === id);
     const shared = group.isNeutral ? null : sharedComment(members);
     const helper = shared ?? (id === "bra" ? examples(members) : describe);
     return { ...group, items: members, helper };
@@ -143,8 +145,10 @@ export function reviewVerdict(groups: readonly ReviewGroup[]): ReviewVerdict {
     mustFix > 0
       ? `${plural(mustFix, "sak bör", "saker bör")} åtgärdas innan du lämnar anbudet`
       : toCheck > 0
-        ? `Inget verkar behöva åtgärdas, men ${plural(toCheck, "krav", "krav")} bör du kontrollera själv`
-        : "Skall- och kvalificeringskraven ser bra ut";
+        ? `Kontrollera ${plural(toCheck, "krav", "krav")} innan du lämnar anbudet`
+        : good > 0
+          ? "Skall- och kvalificeringskraven ser bra ut"
+          : "Checklistan innehåller inga skall- eller kvalificeringskrav";
   return { title, mustFix, good, essential, others: count("uppdraget") + count("villkor") };
 }
 

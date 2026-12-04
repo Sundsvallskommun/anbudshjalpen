@@ -138,6 +138,28 @@ describe("Step 2 Granska", () => {
     expect(screen.getByRole("button", { name: "Ser bra ut, 1 krav" })).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("distinguishes a quote on a corrected page from a quote missing in the draft", async () => {
+    const body = {
+      ...reviewView,
+      result: {
+        ...reviewView.result,
+        checks: [
+          { ...reviewView.result.checks[0]!, draft_check: "moved", draft_page: 4 },
+          { ...reviewView.result.checks[1]!, status: "oklart", draft_check: "unverified" },
+        ],
+      },
+    };
+    mockApi([...baseRoutes(companyUser), noticeRoute, { ...reviewRoute, body }]);
+    renderApp(`/upphandlingar/${NOTICE_ID}?flik=granska`);
+    await screen.findByRole("form", { name: "Granska ett anbudsutkast" });
+    await userEvent.upload(draftInput(), draft());
+    await screen.findByRole("heading", { name: "Kontrollera 1 krav innan du lämnar anbudet" });
+    await userEvent.click(screen.getByRole("button", { name: "Kontrollera själv, 1 krav" }));
+    expect(screen.getByText("Citatet kunde inte bekräftas i ditt utkast: ”Vi har ansvarsförsäkring”")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ser bra ut, 1 krav" }));
+    expect(screen.getByText("Hittat på en annan sida i ditt utkast, s. 4: ”Referenser från två uppdrag”")).toBeInTheDocument();
+  });
+
   it("asks about a requirement in the Fråga AI panel, with the question ready to send", async () => {
     mockApi([...baseRoutes(companyUser), noticeRoute, reviewRoute]);
     renderApp(`/upphandlingar/${NOTICE_ID}?flik=granska`);
