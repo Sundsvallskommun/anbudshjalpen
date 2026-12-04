@@ -81,6 +81,7 @@ MAX_ERROR_CHARS = 1000
 
 def to_checklist_view(record: ChecklistRecord) -> ChecklistView:
     return ChecklistView(
+        revision=record.revision,
         id=record.id,
         notice_id=record.notice_id,
         document_id=record.document_id,
@@ -587,12 +588,24 @@ async def get_checklist(session: AsyncSession, checklist_id: uuid.UUID) -> Check
     return record
 
 
+async def _reviewed_revision(
+    session: AsyncSession, checklist_id: uuid.UUID, revision: int
+) -> ChecklistRecord:
+    """Hold the row until commit so the revision shown in the browser still owns this decision."""
+    record = await session.get(ChecklistRecord, checklist_id, with_for_update=True, populate_existing=True)
+    if record is None:
+        raise NotFoundError("Checklistan finns inte.")
+    if record.revision != revision:
+        raise ConflictError("Checklistan har ändrats. Ladda om sidan och granska den nya versionen.")
+    return record
+
+
 async def update_checklist(
     session: AsyncSession, checklist_id: uuid.UUID, update: ChecklistUpdate
 ) -> ChecklistRecord:
     """Store the buyer's edits. Citations are verified again, and the result needs a new approval."""
 
-    record = await get_checklist(session, checklist_id)
+    record = await _reviewed_revision(session, checklist_id, update.revision)
     if record.status not in EDITABLE_STATUSES:
         raise ConflictError(
             "En publicerad checklista kan inte ändras. Tolka underlaget på nytt för att få ett nytt utkast."
@@ -629,11 +642,11 @@ _NOT_PUBLISHABLE: dict[str, str] = {
 
 
 async def approve_checklist(
-    session: AsyncSession, checklist_id: uuid.UUID, user_id: uuid.UUID
+    session: AsyncSession, checklist_id: uuid.UUID, user_id: uuid.UUID, revision: int
 ) -> ChecklistRecord:
     """Only a draft is approved, so a rejection is never overturned without a new review."""
 
-    record = await get_checklist(session, checklist_id)
+    record = await _reviewed_revision(session, checklist_id, revision)
     if record.status != DRAFT:
         raise ConflictError(_NOT_APPROVABLE.get(record.status, "Bara ett utkast kan godkännas."))
     record.status = APPROVED
@@ -643,8 +656,8 @@ async def approve_checklist(
     return record
 
 
-async def publish_checklist(session: AsyncSession, checklist_id: uuid.UUID) -> ChecklistRecord:
-    record = await get_checklist(session, checklist_id)
+async def publish_checklist(session: AsyncSession, checklist_id: uuid.UUID, revision: int) -> ChecklistRecord:
+    record = await _reviewed_revision(session, checklist_id, revision)
     if record.status != APPROVED:
         raise ConflictError(
             _NOT_PUBLISHABLE.get(record.status, "Checklistan måste godkännas innan den publiceras.")
@@ -694,7 +707,7 @@ async def publish_pending(session: AsyncSession) -> int:
     return len(pending)
 
 
-async def reopen_checklist(session: AsyncSession, checklist_id: uuid.UUID) -> ChecklistRecord:
+async def reopen_checklist(session: AsyncSession, checklist_id: uuid.UUID, revision: int) -> ChecklistRecord:
     """A rejected or withdrawn checklist becomes a draft again, to be corrected and approved.
 
     The reviewer's note is kept: it is the reason for the rejection, which is what the
@@ -703,7 +716,7 @@ async def reopen_checklist(session: AsyncSession, checklist_id: uuid.UUID) -> Ch
     companies keep seeing whatever published checklist they saw before.
     """
 
-    record = await get_checklist(session, checklist_id)
+    record = await _reviewed_revision(session, checklist_id, revision)
     if record.status != REJECTED:
         raise ConflictError("Bara en avvisad eller tillbakadragen checklista kan öppnas som utkast igen.")
     record.status = DRAFT
@@ -714,7 +727,9 @@ async def reopen_checklist(session: AsyncSession, checklist_id: uuid.UUID) -> Ch
     return record
 
 
-async def withdraw_checklist(session: AsyncSession, checklist_id: uuid.UUID, note: str) -> ChecklistRecord:
+async def withdraw_checklist(
+    session: AsyncSession, checklist_id: uuid.UUID, note: str, revision: int
+) -> ChecklistRecord:
     """Take a wrong published checklist away from companies, MCP, reminders and draft review.
 
     It becomes rejected with the buyer's reason and can be corrected and published
@@ -722,7 +737,7 @@ async def withdraw_checklist(session: AsyncSession, checklist_id: uuid.UUID, not
     The notice is touched so that matching assesses its matches again.
     """
 
-    record = await get_checklist(session, checklist_id)
+    record = await _reviewed_revision(session, checklist_id, revision)
     if record.status != PUBLISHED:
         raise ConflictError("Bara en publicerad checklista kan dras tillbaka.")
     record.status = REJECTED
@@ -735,8 +750,10 @@ async def withdraw_checklist(session: AsyncSession, checklist_id: uuid.UUID, not
     return record
 
 
-async def reject_checklist(session: AsyncSession, checklist_id: uuid.UUID, note: str) -> ChecklistRecord:
-    record = await get_checklist(session, checklist_id)
+async def reject_checklist(
+    session: AsyncSession, checklist_id: uuid.UUID, note: str, revision: int
+) -> ChecklistRecord:
+    record = await _reviewed_revision(session, checklist_id, revision)
     if record.status not in {DRAFT, APPROVED}:
         raise ConflictError("Bara ett utkast eller en godkänd checklista kan avvisas.")
     record.status = REJECTED

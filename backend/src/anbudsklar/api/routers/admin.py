@@ -26,6 +26,7 @@ from anbudsklar.api.schemas import (
     AppSettingsUpdate,
     AppSettingsView,
     ChecklistAdminItem,
+    ChecklistRevision,
     ChecklistStatus,
     ChecklistUpdate,
     ChecklistView,
@@ -75,17 +76,21 @@ async def update_checklist(
 
 
 @router.post("/checklists/{checklist_id}/approve")
-async def approve_checklist(checklist_id: uuid.UUID, session: SessionDep, user: BuyerDep) -> ChecklistView:
-    record = await checklists.approve_checklist(session, checklist_id, user.id)
+async def approve_checklist(
+    checklist_id: uuid.UUID, body: ChecklistRevision, session: SessionDep, user: BuyerDep
+) -> ChecklistView:
+    record = await checklists.approve_checklist(session, checklist_id, user.id, body.revision)
     await session.commit()
     return checklists.to_checklist_view(record)
 
 
 @router.post("/checklists/{checklist_id}/publish")
-async def publish_checklist(checklist_id: uuid.UUID, session: SessionDep) -> ChecklistView:
+async def publish_checklist(
+    checklist_id: uuid.UUID, body: ChecklistRevision, session: SessionDep
+) -> ChecklistView:
     """Companies, MCP and draft review see it from now on; deadline reminders follow its dates."""
 
-    record = await checklists.publish_checklist(session, checklist_id)
+    record = await checklists.publish_checklist(session, checklist_id, body.revision)
     await session.commit()
     return checklists.to_checklist_view(record)
 
@@ -96,7 +101,7 @@ async def withdraw_checklist(
 ) -> ChecklistView:
     """Take a published checklist back, with the reason. It can then be corrected and published again."""
 
-    record = await checklists.withdraw_checklist(session, checklist_id, body.note)
+    record = await checklists.withdraw_checklist(session, checklist_id, body.note, body.revision)
     await session.commit()
     return checklists.to_checklist_view(record)
 
@@ -105,19 +110,21 @@ async def withdraw_checklist(
 async def reject_checklist(
     checklist_id: uuid.UUID, body: RejectRequest, session: SessionDep
 ) -> ChecklistView:
-    record = await checklists.reject_checklist(session, checklist_id, body.note)
+    record = await checklists.reject_checklist(session, checklist_id, body.note, body.revision)
     await session.commit()
     return checklists.to_checklist_view(record)
 
 
 @router.post("/checklists/{checklist_id}/reopen")
-async def reopen_checklist(checklist_id: uuid.UUID, session: SessionDep) -> ChecklistView:
+async def reopen_checklist(
+    checklist_id: uuid.UUID, body: ChecklistRevision, session: SessionDep
+) -> ChecklistView:
     """Open a rejected or withdrawn checklist as a draft again; only a draft can then be approved.
 
     The reason it was rejected stays in `reviewer_note` until the buyer saves a new note.
     """
 
-    record = await checklists.reopen_checklist(session, checklist_id)
+    record = await checklists.reopen_checklist(session, checklist_id, body.revision)
     await session.commit()
     return checklists.to_checklist_view(record)
 

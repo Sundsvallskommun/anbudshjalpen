@@ -424,6 +424,7 @@ export interface VerificationSummary {
 }
 
 export interface ChecklistView {
+  revision: number;
   id: Uuid;
   notice_id: Uuid;
   document_id: Uuid;
@@ -786,12 +787,16 @@ export interface ChecklistAdminItem {
   requirement_count: number;
 }
 
-export interface ChecklistUpdate {
+export interface ChecklistRevision {
+  revision: number;
+}
+
+export interface ChecklistUpdate extends ChecklistRevision {
   checklist: Checklist;
   reviewer_note: string | null;
 }
 
-export interface RejectRequest {
+export interface RejectRequest extends ChecklistRevision {
   note: string;
 }
 

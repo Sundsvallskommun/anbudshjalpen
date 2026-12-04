@@ -44,6 +44,7 @@ function saving(view: ChecklistView): MockRoute {
     path: BASE,
     body: (update: unknown) => ({
       ...view,
+      revision: (update as ChecklistUpdate).revision + 1,
       status: "draft",
       checklist: (update as ChecklistUpdate).checklist,
       reviewer_note: (update as ChecklistUpdate).reviewer_note,
@@ -104,7 +105,7 @@ describe("ChecklistReviewPage: decisions", () => {
     const calls = mockApi([
       ...routes(draftChecklistView),
       saving(draftChecklistView),
-      { method: "POST", path: `${BASE}/approve`, body: { ...draftChecklistView, status: "approved" } },
+      { method: "POST", path: `${BASE}/approve`, body: { ...draftChecklistView, revision: 3, status: "approved" } },
       {
         method: "POST",
         path: `${BASE}/publish`,
@@ -126,6 +127,8 @@ describe("ChecklistReviewPage: decisions", () => {
 
     await toast("Checklistan är publicerad.");
     expect(writes(calls)).toEqual(["PUT ", "POST /approve", "POST /publish"]);
+    const decisions = calls.filter((call) => call.method !== "GET");
+    expect(decisions.map((call) => (call.body as ChecklistUpdate).revision)).toEqual([1, 2, 3]);
     expect((calls.find((call) => call.method === "PUT")?.body as ChecklistUpdate).reviewer_note).toBe(
       "Kontrollerad mot underlaget.",
     );
@@ -134,6 +137,20 @@ describe("ChecklistReviewPage: decisions", () => {
       `/inkop/checklistor/${nextItem.id}`,
     );
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Godkänn och publicera checklistan" })).not.toBeInTheDocument());
+  });
+
+  it("keeps the confirmation open after a conflicting edit in another tab", async () => {
+    const message = "Checklistan har ändrats. Ladda om sidan och granska den nya versionen.";
+    const calls = mockApi([
+      ...routes(draftChecklistView),
+      { method: "POST", path: `${BASE}/approve`, status: 409, body: { detail: message } },
+    ]);
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Godkänn och publicera" }));
+    const dialog = await screen.findByRole("dialog", { name: "Godkänn och publicera checklistan" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Godkänn och publicera" }));
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+    expect(writes(calls)).toEqual(["POST /approve"]);
   });
 
   it("only publishes a checklist that is already approved", async () => {

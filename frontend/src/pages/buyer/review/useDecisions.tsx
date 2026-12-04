@@ -67,13 +67,18 @@ export function useDecisions(view: ChecklistView, autosave: Autosave) {
     setPublishError(null);
     try {
       await autosave.flush();
-      let status = view.status;
-      if (note !== (view.reviewer_note ?? null)) {
-        await update.mutateAsync({ checklist: autosave.latest.current, reviewer_note: note });
-        status = "draft";
+      const { saved } = autosave;
+      if (note !== saved.current.reviewer_note) {
+        saved.current = await update.mutateAsync({
+          revision: saved.current.revision,
+          checklist: autosave.latest.current,
+          reviewer_note: note,
+        });
       }
-      if (status === "draft") await approve.mutateAsync(undefined);
-      await publish.mutateAsync(undefined);
+      if (saved.current.status === "draft") {
+        saved.current = await approve.mutateAsync({ revision: saved.current.revision });
+      }
+      saved.current = await publish.mutateAsync({ revision: saved.current.revision });
       setDialog(null);
       announcePublished();
     } catch (error) {
@@ -86,7 +91,7 @@ export function useDecisions(view: ChecklistView, autosave: Autosave) {
   const approveOnly = async () => {
     try {
       await autosave.flush();
-      await approve.mutateAsync(undefined);
+      autosave.saved.current = await approve.mutateAsync({ revision: autosave.saved.current.revision });
       toast({ body: "Checklistan är godkänd. Företagen ser den när du publicerar den." });
     } catch (error) {
       failed("Checklistan kunde inte godkännas", error);
@@ -96,7 +101,7 @@ export function useDecisions(view: ChecklistView, autosave: Autosave) {
   const confirmReject = async (note: string) => {
     try {
       await autosave.flush();
-      await reject.mutateAsync(note);
+      autosave.saved.current = await reject.mutateAsync({ note, revision: autosave.saved.current.revision });
       setDialog(null);
       toast({ body: "Checklistan är avvisad." });
     } catch {
@@ -105,16 +110,20 @@ export function useDecisions(view: ChecklistView, autosave: Autosave) {
   };
 
   const confirmWithdraw = (note: string) =>
-    withdraw.mutate(note, {
-      onSuccess: () => {
+    withdraw.mutate({ note, revision: autosave.saved.current.revision }, {
+      onSuccess: (withdrawn) => {
+        autosave.saved.current = withdrawn;
         setDialog(null);
         toast({ body: "Checklistan är tillbakadragen. Företagen ser den inte längre." });
       },
     });
 
   const reopenAsDraft = () =>
-    reopen.mutate(undefined, {
-      onSuccess: () => toast({ body: "Checklistan är ett utkast igen. Rätta den och godkänn den när den stämmer." }),
+    reopen.mutate({ revision: autosave.saved.current.revision }, {
+      onSuccess: (reopened) => {
+        autosave.saved.current = reopened;
+        toast({ body: "Checklistan är ett utkast igen. Rätta den och godkänn den när den stämmer." });
+      },
       onError: (error) => failed("Checklistan kunde inte öppnas som utkast", error),
     });
 

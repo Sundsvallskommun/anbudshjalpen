@@ -123,6 +123,7 @@ export const noticeBuyers: NoticeBuyers = {
 };
 
 export const checklistView: ChecklistView = {
+  revision: 1,
   id: CHECKLIST_ID,
   notice_id: NOTICE_ID,
   document_id: DOCUMENT_ID,

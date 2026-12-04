@@ -66,7 +66,7 @@ describe("useReopenChecklist", () => {
     client.setQueryData(keys.adminChecklist(CHECKLIST_ID), rejectedChecklistView);
 
     const { result } = renderHook(() => useReopenChecklist(CHECKLIST_ID), { wrapper });
-    await act(() => result.current.mutateAsync());
+    await act(() => result.current.mutateAsync({ revision: rejectedChecklistView.revision }));
 
     expect(calls.map((call) => `${call.method} ${call.path}`)).toContain(
       `POST /api/admin/checklists/${CHECKLIST_ID}/reopen`,
@@ -87,7 +87,7 @@ describe("useReopenChecklist", () => {
     ]);
     const { wrapper } = setup();
     const { result } = renderHook(() => useReopenChecklist(CHECKLIST_ID), { wrapper });
-    await expect(act(() => result.current.mutateAsync())).rejects.toMatchObject({
+    await expect(act(() => result.current.mutateAsync({ revision: rejectedChecklistView.revision }))).rejects.toMatchObject({
       status: 409,
       message: "Bara en avvisad eller tillbakadragen checklista kan öppnas som utkast igen.",
     });

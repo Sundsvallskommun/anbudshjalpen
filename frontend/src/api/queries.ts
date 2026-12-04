@@ -15,6 +15,7 @@ import type {
   AppSettingsUpdate,
   AppSettingsView,
   ChecklistAdminItem,
+  ChecklistRevision,
   ChecklistStatus,
   ChecklistUpdate,
   ChecklistView,
@@ -460,23 +461,23 @@ export function useUpdateChecklist(id: string) {
 
 /** Only a draft can be approved; the backend answers 409 with a Swedish message for any other status. */
 export function useApproveChecklist(id: string) {
-  return useChecklistMutation(id, () => api.post<ChecklistView>(`/api/admin/checklists/${id}/approve`));
+  return useChecklistMutation(id, (body: ChecklistRevision) => api.post<ChecklistView>(`/api/admin/checklists/${id}/approve`, body));
 }
 
 export function usePublishChecklist(id: string) {
-  return useChecklistMutation(id, () => api.post<ChecklistView>(`/api/admin/checklists/${id}/publish`));
+  return useChecklistMutation(id, (body: ChecklistRevision) => api.post<ChecklistView>(`/api/admin/checklists/${id}/publish`, body));
 }
 
 export function useRejectChecklist(id: string) {
-  return useChecklistMutation(id, (note: string) =>
-    api.post<ChecklistView>(`/api/admin/checklists/${id}/reject`, { note } satisfies RejectRequest),
+  return useChecklistMutation(id, (body: RejectRequest) =>
+    api.post<ChecklistView>(`/api/admin/checklists/${id}/reject`, body),
   );
 }
 
 /** Takes a published checklist away from companies, with the reason; it can be corrected and published again. */
 export function useWithdrawChecklist(id: string) {
-  return useChecklistMutation(id, (note: string) =>
-    api.post<ChecklistView>(`/api/admin/checklists/${id}/withdraw`, { note } satisfies RejectRequest),
+  return useChecklistMutation(id, (body: RejectRequest) =>
+    api.post<ChecklistView>(`/api/admin/checklists/${id}/withdraw`, body),
   );
 }
 
@@ -485,7 +486,7 @@ export function useWithdrawChecklist(id: string) {
  * reviewer's note (why it was rejected) is kept until the buyer saves a new one; 409 for any status but rejected.
  */
 export function useReopenChecklist(id: string) {
-  return useChecklistMutation(id, () => api.post<ChecklistView>(`/api/admin/checklists/${id}/reopen`));
+  return useChecklistMutation(id, (body: ChecklistRevision) => api.post<ChecklistView>(`/api/admin/checklists/${id}/reopen`, body));
 }
 
 /** How often documents waiting for their first interpretation are checked again. */

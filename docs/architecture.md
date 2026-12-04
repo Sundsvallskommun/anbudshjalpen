@@ -57,6 +57,8 @@ Beslut: [0004](decisions/0004-eneo-api-and-own-mcp-server.md) (Eneo och MCP),
    rättas och publiceras igen. Inköparen gör det med knappen "Dra tillbaka" på checklistans sida
    (`POST /api/admin/checklists/{id}/withdraw`). En avvisad eller tillbakadragen checklista öppnas som utkast igen med
    "Öppna som utkast igen" (`POST /api/admin/checklists/{id}/reopen`). Bara ett utkast kan godkännas.
+   Granskningsvyn skickar den öppnade checklistans revision med varje ändring och beslut. Om en annan flik har
+   ändrat posten svarar API:t med 409. Inköparen laddar då om och granskar den nya versionen.
 
 ### AI-motorn
 

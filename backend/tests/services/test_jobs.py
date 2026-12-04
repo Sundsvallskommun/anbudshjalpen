@@ -399,8 +399,11 @@ async def test_with_the_review_off_the_successor_is_published_and_a_saved_draft_
         db_session, FlakyEngine(), (await add_document(db_session, saved, PAGES)).id
     )
     draft.status = "draft"
+    await db_session.flush()
     await update_checklist(
-        db_session, draft.id, ChecklistUpdate(checklist=checklist_payload(draft), reviewer_note=None)
+        db_session,
+        draft.id,
+        ChecklistUpdate(revision=draft.revision, checklist=checklist_payload(draft), reviewer_note=None),
     )
     await _answer(db_session, saved, "e", "Nej.")
     assert (await interpret_changed(db_session, FlakyEngine()))["reinterpreted"] == 0
