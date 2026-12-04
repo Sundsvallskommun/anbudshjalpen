@@ -414,6 +414,7 @@ async def test_an_interpretation_reads_every_current_document_and_says_so(db_ses
     """Requirements in an attachment reach the checklist, named and verified (decision 0020)."""
 
     notice = await add_notice(db_session)
+    notice.unread_files = [{"filename": "Ritning.dwg", "reason": "Filformatet stöds inte."}]
     main = await add_document(db_session, notice, PAGES, filename="underlag.txt")
     attachment = await add_document(db_session, notice, ATTACHMENT_PAGES, filename="6.6 Krav.txt")
     old = await add_document(db_session, notice, ["Gammal text som ska bort."], filename="gammal.txt")
@@ -432,9 +433,10 @@ async def test_an_interpretation_reads_every_current_document_and_says_so(db_ses
     assert not any("Gammal text" in r.citation.quote for r in checklist.requirements)
     assert record.verification["read"] == {
         "documents_read": 2,
-        "documents_total": 2,
+        "documents_total": 3,
         "pages_read": 2,
         "pages_total": 2,
+        "unread_files": ["Ritning.dwg"],
     }
     assert record.documents_digest is not None
 

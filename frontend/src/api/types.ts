@@ -410,6 +410,8 @@ export interface ReadSummary {
   documents_total: number;
   pages_read: number;
   pages_total: number;
+  /** Null or absent on older reports that counted only readable documents. */
+  unread_files?: string[] | null;
 }
 
 export interface VerificationSummary {

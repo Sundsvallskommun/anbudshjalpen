@@ -9,6 +9,7 @@ import { answerCitationLine, citationLine } from "./AskAiExportPage";
 
 const answerInDocument: AnswerView = {
   ...answerNotInDocument,
+  read: { documents_read: 1, documents_total: 2, pages_read: 16, pages_total: 16, unread_files: ["Ritning.dwg"] },
   answer: {
     answer: "Ni behöver en ansvarsförsäkring på minst 5 miljoner kronor. Försäkringsbeviset ska bifogas anbudet.",
     found_in_document: true,
@@ -51,6 +52,7 @@ describe("The conversation as a document (decision 0014)", () => {
     expect(first).toHaveTextContent("Vilka försäkringar måste vi ha?");
     expect(first).toHaveTextContent("Ni behöver en ansvarsförsäkring på minst 5 miljoner kronor.");
     expect(first).toHaveTextContent("”Leverantören ska ha en ansvarsförsäkring” (s. 4)");
+    expect(first).toHaveTextContent("1 av 2 dokument och 16 av 16 inlästa sidor. Filer som inte kunde läsas: Ritning.dwg.");
     expect(first).toHaveTextContent("Svar, regelbaserad motor, inte granskat av inköp");
     // An answer the document did not settle carries the line about the formal question.
     expect(second).toHaveTextContent("Ställ frågan i e-Avrop senast 16 oktober – då får alla leverantörer samma svar.");

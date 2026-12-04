@@ -591,6 +591,7 @@ async def test_each_buyers_count_is_what_filtering_on_it_lists(
 async def test_answers_read_every_document_and_cite_the_one_they_come_from(
     client: httpx.AsyncClient, db_session: AsyncSession, demo: Demo
 ) -> None:
+    demo.notice.unread_files = [{"filename": "Ritning.dwg", "reason": "Filformatet stöds inte."}]
     attachment = await add_document(
         db_session,
         demo.notice,
@@ -607,14 +608,43 @@ async def test_answers_read_every_document_and_cite_the_one_they_come_from(
     assert body["document_id"] == str(demo.document.id)  # the main document stays the answer's default
     assert body["read"] == {
         "documents_read": 2,
-        "documents_total": 2,
+        "documents_total": 3,
         "pages_read": demo.document.page_count + 1,
         "pages_total": demo.document.page_count + 1,
+        "unread_files": ["Ritning.dwg"],
     }
     citation = body["answer"]["citations"][0]
     assert citation["document"] == "6.6 Krav på Entreprenör.pdf"
     assert citation["document_id"] == str(attachment.id)
     assert citation["check"] == "verified"
+
+
+async def test_new_question_uses_current_main_while_the_published_checklist_keeps_its_source(
+    client: httpx.AsyncClient, db_session: AsyncSession, demo: Demo
+) -> None:
+    # An attachment can be older than the replacement main document.
+    await add_document(db_session, demo.notice, ["Bilaga med mått."], filename="Mått.txt")
+    current = await add_document(
+        db_session,
+        demo.notice,
+        ["Varje anbud ska innehålla en klimatrapport."],
+        filename=demo.document.filename,
+    )
+    demo.document.superseded_by = current.id
+    await add_checklist(
+        db_session, demo.notice, current, demo_checklist(demo.fragestopp, demo.deadline), status="draft"
+    )
+    base = f"/api/notices/{demo.notice.id}"
+    response = await client.post(f"{base}/questions", json={"question": "Krävs en klimatrapport?"})
+    assert response.status_code == 200
+    answer = response.json()
+    assert answer["document_id"] == str(current.id)
+    assert answer["read"]["documents_total"] == 2
+    assert {citation["document_id"] for citation in answer["answer"]["citations"]} == {str(current.id)}
+    assert (await client.get(base)).json()["checklist"]["document_id"] == str(demo.document.id)
+    old_page = await client.get(f"{base}/documents/{demo.document.id}/pages/2")
+    assert old_page.status_code == 200
+    assert "ansvarsförsäkring" in old_page.json()["text"]
 
 
 async def test_the_detail_lists_the_published_answers_oldest_first(

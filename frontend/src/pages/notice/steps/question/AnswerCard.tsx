@@ -83,7 +83,14 @@ function AnswerQuotes({ citations, notice }: { citations: readonly AnswerCitatio
  * what rests on it: "Svaret" (default) or "Listan".
  */
 export function readLine(read: ReadSummary, subject = "Svaret"): string {
-  const whole = read.pages_read === read.pages_total;
+  if (read.unread_files == null) {
+    return `${subject} bygger på ${read.pages_read} av ${read.pages_total} inlästa sidor. Läsrapporten saknar uppgift om olästa filer.`;
+  }
+  if (read.unread_files.length > 0) {
+    const coverage = `${read.documents_read} av ${read.documents_total} dokument och ${read.pages_read} av ${read.pages_total} inlästa sidor`;
+    return `${subject} bygger på ${coverage}. Filer som inte kunde läsas: ${read.unread_files.join(", ")}.`;
+  }
+  const whole = read.pages_read === read.pages_total && read.documents_read === read.documents_total;
   if (read.documents_total <= 1) {
     return whole ? `${subject} bygger på hela underlaget.` : `${subject} bygger på ${read.pages_read} av ${read.pages_total} sidor i underlaget.`;
   }

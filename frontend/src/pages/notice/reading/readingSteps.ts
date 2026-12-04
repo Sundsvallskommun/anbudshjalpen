@@ -209,9 +209,11 @@ function checklistSteps(view: ChecklistView): ReadingStep[] {
   const steps = [step(view.created_at, `Tolkades till ett utkast till checklista (${engine})`)];
   const read = view.verification.read;
   if (read) {
-    const all = read.documents_read === read.documents_total && read.pages_read === read.pages_total;
-    const text = `Tolkningen läste ${read.documents_read} av ${read.documents_total} dokument och ${read.pages_read} av ${read.pages_total} sidor`;
-    steps.push(step(view.created_at, all ? text : `${text}. Resten rymdes inte`, all ? "good" : "warning"));
+    const details = [`Tolkningen läste ${read.documents_read} av ${read.documents_total} dokument och ${read.pages_read} av ${read.pages_total} inlästa sidor`];
+    if (read.pages_read < read.pages_total) details.push("Alla sidor rymdes inte");
+    if (read.unread_files == null) details.push("Läsrapporten saknar uppgift om olästa filer");
+    else if (read.unread_files.length) details.push(`Kunde inte läsas: ${read.unread_files.join(", ")}`);
+    steps.push(step(view.created_at, details.join(". "), details.length === 1 ? "good" : "warning"));
   }
   const sources = verificationText(view.verification);
   if (sources) steps.push(step(view.created_at, sources, view.verification.citations_unverified > 0 ? "warning" : "good"));

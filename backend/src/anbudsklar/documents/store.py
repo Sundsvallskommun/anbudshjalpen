@@ -157,6 +157,22 @@ def is_current() -> ColumnElement[bool]:
     return Document.superseded_by.is_(None) & Document.withdrawn_at.is_(None)
 
 
+async def current_version(session: AsyncSession, document: Document) -> Document | None:
+    """Follow replacement links within the notice to the source's latest version."""
+
+    current = document
+    seen = {current.id}
+    while current.superseded_by is not None:
+        if current.superseded_by in seen:
+            return None
+        following = await session.get(Document, current.superseded_by)
+        if following is None or following.notice_id != document.notice_id:
+            return None
+        seen.add(following.id)
+        current = following
+    return current if current.withdrawn_at is None else None
+
+
 async def current_documents(
     session: AsyncSession, notice_id: uuid.UUID, *, main: Document | None = None
 ) -> list[Document]:
