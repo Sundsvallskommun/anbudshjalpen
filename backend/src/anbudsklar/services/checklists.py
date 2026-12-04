@@ -684,7 +684,11 @@ async def publish_pending(session: AsyncSession) -> int:
             func.row_number()
             .over(
                 partition_by=ChecklistRecord.notice_id,
-                order_by=(ChecklistRecord.created_at.desc(), ChecklistRecord.id),
+                order_by=(
+                    ChecklistRecord.created_at.desc(),
+                    (ChecklistRecord.status == PUBLISHED).desc(),
+                    ChecklistRecord.id,
+                ),
             )
             .label("position"),
         )
