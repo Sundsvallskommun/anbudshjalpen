@@ -217,10 +217,13 @@ class _Block:
         original = _clean("\n".join(self.parts["original"]))
         published = _clean("\n".join(self.parts["question"]))
         answer = _clean("\n".join(self.parts["answer"]))
-        if section != "answer" or (
-            self.kind == "question"
-            and (not original or bool(answer) != (self.answered_at is not None) or (answer and not published))
-        ):
+        if self.kind == "message":
+            complete = bool(answer)
+        elif self.answered_at is None:
+            complete = bool(original) and not answer
+        else:
+            complete = bool(original and published and answer)
+        if section != "answer" or not complete:
             raise IngestError("Frågeloggen innehåller en ofullständig post.")
         return LoggedEntry(
             kind=self.kind,

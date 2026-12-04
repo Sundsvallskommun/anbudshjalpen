@@ -157,6 +157,7 @@ def test_the_published_wording_is_shown_but_the_original_is_the_key() -> None:
     "text",
     [
         "Bara text utan rubriker",
+        "Meddelande 2026-10-12 15:10:00:\n",
         "Svar :\nEtt svar utan fråga.\n" + QUESTION_LOG,
         QUESTION_LOG + "Orginal Fraga 2026-10-12 15:10:00:\nEn ofullständig ny fråga",
         QUESTION_LOG.replace("2026-10-06", "2026-13-45"),
