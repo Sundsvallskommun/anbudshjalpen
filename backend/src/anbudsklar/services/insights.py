@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.api.schemas import InsightItem
 from anbudsklar.models import Notice, QuestionLog
-from anbudsklar.search.checklists import checklist_payload, published_checklists
+from anbudsklar.search.checklists import published_checklists
 from anbudsklar.services.deadlines import tender_deadline
 from anbudsklar.visibility import shown_notices
 
@@ -43,7 +43,7 @@ async def list_insights(session: AsyncSession, now: datetime) -> list[InsightIte
     items: list[InsightItem] = []
     for notice, total, not_found, formal in rows:
         record = published.get(notice.id)
-        deadline_at = tender_deadline(notice, checklist_payload(record) if record else None)
+        deadline_at = await tender_deadline(session, notice, record)
         visible = deadline_at is not None and deadline_at <= now
         samples = (
             (

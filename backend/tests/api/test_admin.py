@@ -15,7 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from anbudsklar.ai.heuristic import HeuristicEngine
 from anbudsklar.api.schemas import ChecklistUpdate
-from anbudsklar.contracts import Checklist
+from anbudsklar.contracts import Checklist, Citation, KeyDate
+from anbudsklar.documents.citations import verify_checklist
+from anbudsklar.documents.store import load_paged_document
 from anbudsklar.models import AiCall, ChecklistRecord, Document, JobRun, Notice, Reminder
 from anbudsklar.services import jobs
 from anbudsklar.services.checklists import interpret_changed, update_checklist
@@ -406,6 +408,97 @@ async def test_insights_of_a_restricted_procedure_wait_for_sista_anbudsdag(
     await db_session.flush()
     [item] = (await client.get("/api/admin/insights")).json()
     assert (item["visible"], item["deadline_at"]) == (False, None)
+
+
+@pytest.mark.parametrize(
+    ("source", "cited", "expected_visible"),
+    [
+        ("Sista dag att ställa frågor om anbudet är {day}.", None, False),
+        ("Sista dag för anbudsansökan är {day}.", None, False),
+        ("Frågestopp {day}. Sista anbudsdag {later}.", None, False),
+        ("Sista anbudsdag: {day} eller {later}.", None, False),
+        ("Sista anbudsdag: {day} eller {later}.", "Sista anbudsdag: {day}", False),
+        ("Preliminär sista anbudsdag: {day}.", "Sista anbudsdag: {day}.", False),
+        ("Anbud ska ha kommit in senast {day}.", None, True),
+    ],
+)
+async def test_restricted_procedure_releases_examples_only_on_an_explicit_tender_deadline(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    demo: Demo,
+    source: str,
+    cited: str | None,
+    expected_visible: bool,
+) -> None:
+    question = "Vilka försäkringsbevis efterfrågas?"
+    response = await client.post(f"/api/notices/{demo.notice.id}/questions", json={"question": question})
+    assert response.status_code == 200
+    now = datetime.now(UTC)
+    demo.notice.deadline_kind = "request"
+    demo.notice.deadline_at = now - timedelta(days=10)
+    stated = (now - timedelta(days=2)).date()
+    dates = {"day": stated.isoformat(), "later": (now + timedelta(days=2)).date().isoformat()}
+    document = await add_document(db_session, demo.notice, [source.format(**dates)], filename="Tidplan.txt")
+    checklist = demo_checklist(demo.fragestopp, stated)
+    tender = next(item for item in checklist.dates if item.kind == "sista_anbudsdag")
+    tender.citation.quote = (cited or source).format(**dates)
+    verified, _ = verify_checklist(checklist, [await load_paged_document(db_session, document.id)])
+    assert (
+        next(item for item in verified.dates if item.kind == "sista_anbudsdag").citation.check == "verified"
+    )
+    demo.checklist.approved_at = None
+    demo.checklist.payload = verified.model_dump(mode="json")
+    await db_session.flush()
+
+    await login(client, "inkopare")
+    [item] = (await client.get("/api/admin/insights")).json()
+    assert item["question_count"] == 1
+    assert item["visible"] is expected_visible
+    assert item["sample_questions"] == ([question] if expected_visible else [])
+    if expected_visible:
+        assert datetime.fromisoformat(item["deadline_at"]) == end_of_local_day(stated)
+    else:
+        assert item["deadline_at"] is None
+
+
+async def test_restricted_procedure_waits_for_current_sources_that_agree(
+    client: httpx.AsyncClient, db_session: AsyncSession, demo: Demo
+) -> None:
+    await client.post(f"/api/notices/{demo.notice.id}/questions", json={"question": "Vilka intyg behövs?"})
+    demo.notice.deadline_kind = "request"
+    demo.notice.deadline_at = None
+    later = demo.deadline + timedelta(days=3)
+    quote = f"Sista anbudsdag: {later.isoformat()}."
+    schedule = await add_document(db_session, demo.notice, [quote], filename="Tidplan.txt")
+    checklist = demo_checklist(demo.fragestopp, demo.deadline)
+    checklist.dates.append(
+        KeyDate(
+            kind="sista_anbudsdag", date=later, description="Tidplan", citation=Citation(page=1, quote=quote)
+        )
+    )
+    material = [await load_paged_document(db_session, doc.id) for doc in (demo.document, schedule)]
+    verified, _ = verify_checklist(checklist, material)
+    assert all(item.citation.check == "verified" for item in verified.dates)
+    demo.checklist.payload = verified.model_dump(mode="json")
+    await db_session.flush()
+    await login(client, "inkopare")
+    [conflict] = (await client.get("/api/admin/insights")).json()
+    assert (conflict["deadline_at"], conflict["sample_questions"]) == (None, [])
+
+    verified.dates = [verified.dates[-1]]
+    demo.checklist.payload = verified.model_dump(mode="json")
+    await db_session.flush()
+    [agreed] = (await client.get("/api/admin/insights")).json()
+    assert datetime.fromisoformat(agreed["deadline_at"]) == end_of_local_day(later)
+
+    schedule.withdrawn_at = datetime.now(UTC)
+    await db_session.flush()
+    [withdrawn] = (await client.get("/api/admin/insights")).json()
+    assert (withdrawn["question_count"], withdrawn["deadline_at"], withdrawn["sample_questions"]) == (
+        1,
+        None,
+        [],
+    )
 
 
 @pytest.fixture
