@@ -5,8 +5,9 @@ import { HStack } from "@astryxdesign/core/HStack";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useNavigate, useSearchParams } from "react-router";
-import { useNotice } from "../api/queries";
+import { useNotice, useSession } from "../api/queries";
 import type { AnswerCitation, AnswerView, Citation, ProfileChatView, PublishedAnswerView, RulesView } from "../api/types";
+import { ErrorNotice, Loading } from "../components/states";
 import { useAskAi } from "../components/ask/AskAiProvider";
 import { isAnswered, parsePlaceKey, placeKey, subjectOf, type AskPlace, type Turn } from "../components/ask/askAiState";
 import { formalQuestionSentence } from "../components/FormalQuestionAdvice";
@@ -227,11 +228,14 @@ export default function AskAiExportPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const ai = useAskAi();
+  const session = useSession();
   const place = parsePlaceKey(params.get("amne"));
   const turns = (place ? (ai.conversations[placeKey(place)] ?? []) : []).filter(isAnswered);
   const notice = useNotice(place?.kind === "notice" ? place.noticeId : "");
   const documents = notice.data ? sourceDocuments(notice.data) : [];
   usePageTitle("Frågor och svar");
+  if (session.isPending) return <Loading label="Hämtar samtalet …" />;
+  if (session.isError) return <ErrorNotice title="Samtalet kunde inte hämtas" error={session.error} />;
   const subject = headingOf(place, notice.data?.title);
   const applies = appliesOf(turns);
   return (

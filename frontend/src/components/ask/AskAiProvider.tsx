@@ -8,6 +8,7 @@ import {
   GENERAL_PLACE,
   hasBeenWelcomed,
   historyOf,
+  isPending,
   latestRulesSession,
   loadConversations,
   markWelcomed,
@@ -73,7 +74,11 @@ const OLD_STEP = "fraga";
  * It opens by itself with a welcome once per user and browser (`useWelcome`).
  */
 export function AskAiProvider({ children }: { children: ReactNode }) {
-  const [conversations, setConversations] = useState<Conversations>(() => loadConversations());
+  const session = useSession();
+  const user = session.data?.user;
+  const owner = session.data?.conversation_scope ?? null;
+  const [reader, setReader] = useState(owner);
+  const [conversations, setConversations] = useState<Conversations>(() => owner ? loadConversations(owner) : {});
   const [notice, setNoticeState] = useState<NoticeDetail | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -81,14 +86,25 @@ export function AskAiProvider({ children }: { children: ReactNode }) {
   const nextId = useRef<number | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const send = useAsk();
-  const user = useSession().data?.user;
   const canEditProfile = user?.role === "foretagare" && user.company !== null;
 
   useEffect(() => {
-    saveConversations(conversations);
-  }, [conversations]);
+    if (owner !== null) saveConversations(owner, conversations);
+  }, [owner, conversations]);
 
   const [isWelcoming, setIsWelcoming] = useState(false);
+  // Reset during the identity-changing render, before a child can read, print or send any old turn.
+  if (reader !== owner) {
+    setReader(owner);
+    setConversations(owner ? loadConversations(owner) : {});
+    if (reader !== null) {
+      setDraft("");
+      setIsOpen(false);
+      setIsWelcoming(false);
+      setFocusField(false);
+    }
+  }
+
   useWelcome(() => {
     setIsWelcoming(true);
     setIsOpen(true);
@@ -99,16 +115,17 @@ export function AskAiProvider({ children }: { children: ReactNode }) {
   const turns = conversations[key] ?? [];
 
   const updateTurn = useCallback((inKey: string, id: number, changes: Partial<Turn>) => {
-    setConversations((previous) => ({
-      ...previous,
-      [inKey]: (previous[inKey] ?? []).map((turn) => (turn.id === id ? { ...turn, ...changes } : turn)),
-    }));
+    setConversations((previous) => {
+      const turns = previous[inKey];
+      if (!turns?.some((turn) => turn.id === id)) return previous;
+      return { ...previous, [inKey]: turns.map((turn) => turn.id === id ? { ...turn, ...changes } : turn) };
+    });
   }, []);
 
   const ask = useCallback(
     (question: string) => {
       const text = question.trim();
-      if (!text) return;
+      if (!text || owner === null) return;
       const targetKey = key;
       const earlier = conversations[targetKey] ?? [];
       nextId.current ??= nextTurnId(conversations);
@@ -121,6 +138,7 @@ export function AskAiProvider({ children }: { children: ReactNode }) {
         {
           question: text,
           notice_id: place.kind === "notice" ? place.noticeId : null,
+          conversation_scope: owner,
           history: historyOf(earlier),
           rules_session_id: latestRulesSession(earlier),
         },
@@ -130,7 +148,7 @@ export function AskAiProvider({ children }: { children: ReactNode }) {
         },
       );
     },
-    [key, place, conversations, send, updateTurn],
+    [key, place, owner, conversations, send, updateTurn],
   );
 
   const retry = useCallback(
@@ -180,7 +198,7 @@ export function AskAiProvider({ children }: { children: ReactNode }) {
       turns,
       conversations,
       draft,
-      isPending: send.isPending,
+      isPending: Object.values(conversations).some((items) => items.some(isPending)),
       focusField,
       open,
       close,
@@ -192,7 +210,7 @@ export function AskAiProvider({ children }: { children: ReactNode }) {
       openerRef,
       setNotice: setNoticeState,
     }),
-    [isOpen, isWelcoming, place, notice, canEditProfile, turns, conversations, draft, send.isPending, focusField, open, close, toggle, ask, retry, clear],
+    [isOpen, isWelcoming, place, notice, canEditProfile, turns, conversations, draft, focusField, open, close, toggle, ask, retry, clear],
   );
 
   return <AskAiContext value={api}>{children}</AskAiContext>;
@@ -243,12 +261,13 @@ export function useRegisterNotice(notice: NoticeDetail) {
 export function useAskDeepLink(notice: NoticeDetail | undefined) {
   const [params, setParams] = useSearchParams();
   const { open } = useAskAi();
+  const ready = useSession().isSuccess;
   const question = params.get(QUESTION_PARAM);
   const wantsPanel = question !== null || params.get("flik") === OLD_STEP;
   const noticeId = notice?.id;
 
   useEffect(() => {
-    if (!noticeId || !wantsPanel) return;
+    if (!ready || !noticeId || !wantsPanel) return;
     open(question !== null ? { question } : {});
     setParams(
       (current) => {
@@ -260,5 +279,5 @@ export function useAskDeepLink(notice: NoticeDetail | undefined) {
       { replace: true },
     );
     // Runs once per requested question, on the page whose notice the panel then follows.
-  }, [noticeId, wantsPanel, question]);
+  }, [ready, noticeId, wantsPanel, question]);
 }

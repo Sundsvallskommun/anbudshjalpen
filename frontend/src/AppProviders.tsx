@@ -3,8 +3,9 @@ import { LayerProvider } from "@astryxdesign/core/Layer";
 import { LinkProvider } from "@astryxdesign/core/Link";
 import sv from "@astryxdesign/core/locales/sv-SE.json";
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Link as RouterLink } from "react-router";
+import { observeSessionChanges } from "./api/queries";
 import { AskAiProvider } from "./components/ask/AskAiProvider";
 import { SourceDialogProvider } from "./components/ui/source/SourceDialogProvider";
 import { AppearanceTheme } from "./shell/appearance";
@@ -29,6 +30,7 @@ const MESSAGES = { "sv-SE": sv };
  * AppShell does not mount one, and a nested LayerProvider passes through to this one.
  */
 export function AppProviders({ queryClient, children }: { queryClient: QueryClient; children: ReactNode }) {
+  useEffect(() => observeSessionChanges(queryClient), [queryClient]);
   return (
     <QueryClientProvider client={queryClient}>
       <InternationalizationProvider locale="sv-SE" messages={MESSAGES}>

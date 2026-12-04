@@ -48,6 +48,28 @@ async def test_login_sets_an_opaque_httponly_lax_cookie(client: httpx.AsyncClien
     assert session["user"]["role"] == "foretagare"
 
 
+async def test_conversation_scope_survives_reload_and_rotates_when_the_same_persona_returns(
+    client: httpx.AsyncClient, demo: Demo
+) -> None:
+    visitor = (await client.get("/api/session")).json()["conversation_scope"]
+    assert visitor and (await client.get("/api/session")).json()["conversation_scope"] == visitor
+    data = {"persona": "foretagare"}
+    first = (await client.post("/api/session/login", json=data)).json()
+    assert first["conversation_scope"] not in (visitor, client.cookies[SESSION_COOKIE])
+    assert (await client.get("/api/session")).json()["conversation_scope"] == first["conversation_scope"]
+    assert (await client.post("/api/session/logout")).status_code == 204
+    assert (await client.get("/api/session")).json()["conversation_scope"] != visitor
+    second = (await client.post("/api/session/login", json=data)).json()
+    assert second["user"]["id"] == first["user"]["id"]
+    assert second["conversation_scope"] != first["conversation_scope"]
+
+    # A composer opened before the new login can no longer continue the old context.
+    body = {"conversation_scope": first["conversation_scope"], "question": "Hur lång är avtalsspärren?"}
+    assert (await client.post("/api/ask", json=body)).status_code == 409
+    body["conversation_scope"] = second["conversation_scope"]
+    assert (await client.post("/api/ask", json=body)).status_code == 200
+
+
 async def test_logout_revokes_the_session_on_the_server(client: httpx.AsyncClient, demo: Demo) -> None:
     await login(client, "inkopare")
     token = client.cookies[SESSION_COOKIE]
