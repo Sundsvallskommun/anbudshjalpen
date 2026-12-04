@@ -261,7 +261,7 @@ export const answerNotInDocument: AnswerView = {
   },
   engine: "heuristic",
   document_id: DOCUMENT_ID,
-  read: { documents_read: 1, documents_total: 1, pages_read: 16, pages_total: 16 },
+  read: { documents_read: 1, documents_total: 1, pages_read: 16, pages_total: 16, unread_files: [] },
   // The checklist's frågestopp is a date; the backend sends it as the end of that day in Swedish time.
   question_deadline: "2026-10-16T23:59:59+02:00",
   formal_question_url: "https://example.invalid/e-avrop/underlag/1",

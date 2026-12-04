@@ -60,7 +60,7 @@ describe("readingSteps", () => {
   });
 
   it("says what the interpretation read, and when answers from inköp can change the list", () => {
-    const read = { documents_read: 2, documents_total: 3, pages_read: 40, pages_total: 52 };
+    const read = { documents_read: 2, documents_total: 4, pages_read: 40, pages_total: 52, unread_files: ["Ritning.dwg"] };
     const notice: NoticeDetail = {
       ...noticeDetail,
       checklist: { ...checklistView, model: "gpt-4.1", reviewed: false, verification: { ...checklistView.verification, read } },
@@ -70,7 +70,7 @@ describe("readingSteps", () => {
     expect(steps[0]!.text).toBe("Tolkades till ett utkast till checklista (regelbaserad motor, gpt-4.1)");
     expect(steps[1]).toEqual({
       at: checklistView.created_at,
-      text: "Tolkningen läste 2 av 3 dokument och 40 av 52 sidor. Resten rymdes inte",
+      text: "Tolkningen läste 2 av 4 dokument och 40 av 52 inlästa sidor. Alla sidor rymdes inte. Kunde inte läsas: Ritning.dwg",
       tone: "warning",
     });
     expect(steps.at(-2)!.text).toBe("Publicerades utan inköps granskning");

@@ -10,10 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.ai.engine import AiEngine, QuestionTurn
 from anbudsklar.api.schemas import AnswerView, QuestionRequest, QuestionTurnIn, ReadSummary
-from anbudsklar.contracts import Checklist, DocumentSet, Task
+from anbudsklar.contracts import Checklist, Task
 from anbudsklar.documents.bundle import PageRef, build_document_set
 from anbudsklar.documents.citations import verify_answer
-from anbudsklar.documents.store import current_documents, load_paged_documents
+from anbudsklar.documents.store import current_documents, current_version, load_paged_documents
 from anbudsklar.models import Document, Notice, QuestionLog
 from anbudsklar.search.checklists import checklist_payload
 from anbudsklar.search.queries import search_document
@@ -25,7 +25,7 @@ from anbudsklar.services.contexts import notice_context, unread_filenames
 from anbudsklar.services.dates import utcnow
 from anbudsklar.services.deadlines import question_deadline, tender_deadline
 from anbudsklar.services.errors import ConflictError
-from anbudsklar.services.notices import first_document, formal_question_url, get_notice
+from anbudsklar.services.notices import formal_question_url, get_notice
 from anbudsklar.services.tools import engine_tools, tool_use
 
 # Earlier turns sent to the engine, newest first, until this many characters. The model
@@ -48,8 +48,8 @@ async def ask_question(
 ) -> AnswerView:
     """Answer from the procurement's documents and the buyer's published answers, and log the question.
 
-    The main document is the one behind the checklist the viewer sees (companies see the
-    published one), else the first document; every other document of the notice follows it.
+    Prefer the current version of the visible checklist's main document, else the first
+    current document. Older versions stay addressable for historical citations.
     `build_document_set` decides how much of them the engine reads. Anonymous visitors may
     ask; their log row has no company. Buyers' own test questions are not logged, and
     neither are questions asked after the tender deadline, so that insights only reflect
@@ -58,12 +58,13 @@ async def ask_question(
 
     notice = await get_notice(session, notice_id)
     checklist = await visible_checklist(session, notice.id, viewer)
-    main = (
-        await session.get(Document, checklist.document_id) if checklist else None
-    ) or await first_document(session, notice.id)
-    if main is None:
+    original = await session.get(Document, checklist.document_id) if checklist else None
+    latest = await current_version(session, original) if original else None
+    current = await current_documents(session, notice.id, main=latest)
+    if not current:
         raise ConflictError("Det finns inget underlag att ställa frågor om för den här upphandlingen ännu.")
-    documents = await load_paged_documents(session, await current_documents(session, notice.id, main=main))
+    main = current[0]
+    documents = await load_paged_documents(session, current)
     hits = await search_document(session, notice.id, request.question, limit=MAX_SEARCH_HITS)
     document_set = build_document_set(
         documents,
@@ -78,7 +79,7 @@ async def ask_question(
     await record_call(session, Task.ANSWER_QUESTION, run, notice_id=notice.id)
     verified = verify_answer(answer, documents, answers)
 
-    read = read_summary(document_set)
+    read = ReadSummary.from_documents(document_set)
     tools = [
         tool_use("sok_underlag", _counted(len(hits), "träff", "träffar")),
         tool_use("las_underlag", f"{read.pages_read} av {read.pages_total} sidor"),
@@ -114,16 +115,6 @@ async def ask_question(
 
 def _counted(count: int, one: str, many: str) -> str:
     return f"{count} {one if count == 1 else many}"
-
-
-def read_summary(document_set: DocumentSet) -> ReadSummary:
-    outline = document_set.outline
-    return ReadSummary(
-        documents_read=sum(1 for item in outline if item.pages_included > 0),
-        documents_total=len(outline),
-        pages_read=sum(item.pages_included for item in outline),
-        pages_total=sum(item.page_count for item in outline),
-    )
 
 
 def bounded_history(turns: Sequence[QuestionTurnIn]) -> list[QuestionTurn]:

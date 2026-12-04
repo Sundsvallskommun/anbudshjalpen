@@ -42,7 +42,7 @@ from anbudsklar.api.schemas import (
 from anbudsklar.contracts import CONTRACT_VERSION, DocumentSet, PagedDocument, Task, deadline_kind
 from anbudsklar.documents.bundle import build_document_set
 from anbudsklar.documents.citations import verify_checklist
-from anbudsklar.documents.store import current_documents, is_current, load_paged_documents
+from anbudsklar.documents.store import current_documents, current_version, is_current, load_paged_documents
 from anbudsklar.models import ChecklistRecord, Document, JobRun, Notice
 from anbudsklar.search.checklists import PUBLISHED, checklist_payload, published_checklist
 from anbudsklar.services.access import Viewer
@@ -239,16 +239,6 @@ def documents_digest(documents: Sequence[Document]) -> str:
     return hashlib.sha256(json.dumps(content).encode()).hexdigest()
 
 
-def read_summary(document_set: DocumentSet) -> ReadSummary:
-    outline = document_set.outline
-    return ReadSummary(
-        documents_read=sum(1 for item in outline if item.pages_included > 0),
-        documents_total=len(outline),
-        pages_read=sum(item.pages_included for item in outline),
-        pages_total=sum(item.page_count for item in outline),
-    )
-
-
 async def interpret_document(
     session: AsyncSession, engine: AiEngine, document_id: uuid.UUID
 ) -> ChecklistRecord:
@@ -275,7 +265,7 @@ async def interpret_document(
     checklist, run = await engine.interpret_document(notice_context(notice), material.document_set, answers)
     await record_call(session, Task.INTERPRET_DOCUMENT, run, notice_id=notice.id)
     verified, summary = verify_checklist(checklist, material.paged, answers)
-    summary.read = read_summary(material.document_set)
+    summary.read = ReadSummary.from_documents(material.document_set)
     document.interpret_attempts = 0
     document.interpret_error = None
     document.interpret_retry_at = None
@@ -401,7 +391,7 @@ async def interpret_changed(
         if main is None or not await _changed_since(session, latest, main):
             continue
         if main.superseded_by is not None:
-            main = await _successor(session, main) or main
+            main = await current_version(session, main) or main
         if main.withdrawn_at is not None or main.superseded_by is not None:
             current = await current_documents(session, notice_id)
             if not current:
@@ -440,20 +430,6 @@ async def _changed_since(session: AsyncSession, record: ChecklistRecord, main: D
     if record.documents_digest is None:
         return [document.id for document in documents] != [main.id]
     return documents_digest(documents) != record.documents_digest
-
-
-async def _successor(session: AsyncSession, document: Document) -> Document | None:
-    """The current version of a replaced main document, following the chain of replacements."""
-
-    current = document
-    seen = {current.id}
-    while current.superseded_by is not None and current.superseded_by not in seen:
-        seen.add(current.superseded_by)
-        following = await session.get(Document, current.superseded_by)
-        if following is None:
-            return None
-        current = following
-    return current if current.superseded_by is None else None
 
 
 def _follows_answers(record: ChecklistRecord) -> bool:

@@ -293,6 +293,16 @@ describe("NoticePage step 1 Krav", () => {
     ).toBeInTheDocument();
   });
 
+  it("names the unread attachment in the checklist's reading report", async () => {
+    const read = { documents_read: 1, documents_total: 2, pages_read: 16, pages_total: 16, unread_files: ["Ritning.dwg"] };
+    const checklist = { ...checklistView, verification: { ...checklistView.verification, read } };
+    mockApi([...baseRoutes(null), noticeWith({ checklist })]);
+    renderApp(`/upphandlingar/${NOTICE_ID}`);
+
+    await userEvent.click(await screen.findByText("Hur togs listan fram?"));
+    expect(await screen.findByText("Listan bygger på 1 av 2 dokument och 16 av 16 inlästa sidor. Filer som inte kunde läsas: Ritning.dwg.")).toBeInTheDocument();
+  });
+
   it("leads with tiles for what to do, and a tile opens its closed section", async () => {
     mockApi([...baseRoutes(null), noticeRoute]);
     renderApp(`/upphandlingar/${NOTICE_ID}`);

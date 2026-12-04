@@ -19,6 +19,7 @@ from anbudsklar.contracts import (
     Checklist,
     CpvSuggestions,
     DeadlineKind,
+    DocumentSet,
     MatchAssessment,
     ReviewResult,
     RulesAnswer,
@@ -257,6 +258,21 @@ class ReadSummary(ApiModel):
     documents_total: int
     pages_read: int
     pages_total: int
+    # Older saved reports counted only readable documents and did not record unread files.
+    unread_files: list[str] | None = None
+
+    @classmethod
+    def from_documents(cls, documents: DocumentSet) -> ReadSummary:
+        """Unread files count as documents; their page counts are unknown."""
+
+        outline = documents.outline
+        return cls(
+            documents_read=sum(item.pages_included > 0 for item in outline),
+            documents_total=len(outline) + len(documents.unread_files),
+            pages_read=sum(item.pages_included for item in outline),
+            pages_total=sum(item.page_count for item in outline),
+            unread_files=documents.unread_files,
+        )
 
 
 class VerificationSummary(ApiModel):
