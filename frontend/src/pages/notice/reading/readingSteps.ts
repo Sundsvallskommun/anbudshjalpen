@@ -4,7 +4,7 @@
  * wording is tested without a page.
  */
 import type {
-  ChecklistView,
+  NoticeChecklistView,
   DocumentReading,
   IsoDateTime,
   NoticeDetail,
@@ -204,7 +204,7 @@ const UNPUBLISHED: Record<string, string> = {
   rejected: "Avvisad av inköp",
 };
 
-function checklistSteps(view: ChecklistView): ReadingStep[] {
+function checklistSteps(view: NoticeChecklistView): ReadingStep[] {
   const engine = view.model ? `${engineLabel(view.engine)}, ${view.model}` : engineLabel(view.engine);
   const steps = [step(view.created_at, `Tolkades till ett utkast till checklista (${engine})`)];
   const read = view.verification.read;

@@ -63,6 +63,23 @@ _DAY_MONTH = re.compile(r"(?<![\d.,/])(\d{1,2})/(\d{1,2})(?![\d/.-])")
 _WRITTEN = re.compile(rf"(?<![\d.,])(\d{{1,2}})(?::?[ea])?\s+({MONTH_PATTERN})\b\.?(?:\s+(\d{{4}}))?(?!\d)")
 _NUMBER = re.compile(r"(?<![\d.,])\d+(?:[.,]\d+)?(?![\d])")
 
+# A restricted procedure's tender deadline opens suppliers' questions to the buyer. Accept a
+# complete statement about submitting the tender; a date near the word "anbud" is insufficient.
+_TENDER_LABEL = (
+    r"(?:sista anbudsdag(?:en)?|sista (?:dag(?:en)?|datum|tidpunkt) "
+    r"(?:(?:för )?att lämna (?:in )?|för (?:(?:inlämning|inlämnande|mottagande) av )?)anbud"
+    r"|tidsfrist för mottagande av anbud|anbudsfrist(?:en)?|anbudstidens (?:utgång|slut))"
+)
+_TENDER_SUBMISSION = (
+    r"anbud(?:et|en)? (?:ska|skall|måste) (?:ha (?:kommit in|inkommit|lämnats in)"
+    r"|(?:lämnas|skickas|ges) in|lämnas|vara (?:inkommet|inlämnat)) senast"
+)
+_TIME = r"(?: (?:kl(?:ockan)?\.? ?)?(?:[01]?\d|2[0-3])[:.][0-5]\d(?::[0-5]\d)?)?"
+_TENDER_DEADLINE = re.compile(
+    rf"(?:(?:{_TENDER_LABEL}(?: är)?|{_TENDER_SUBMISSION})\s*[:\-]?\s*(?:den )?@{_TIME}"
+    rf"|(?:den )?@{_TIME} är (?:den )?{_TENDER_LABEL})\.?"
+)
+
 
 def _prepare(text: str) -> str:
     return unicodedata.normalize("NFKC", text).casefold().translate(_DASHES)
@@ -100,6 +117,24 @@ def states_date(text: str, value: dt.date) -> bool:
 
     full, yearless = stated_dates(text)
     return value in full or (value.month, value.day) in yearless
+
+
+def states_tender_deadline(quote: str, value: dt.date, page: str) -> bool:
+    """The quote must be a complete source statement that dates the submission of tenders."""
+
+    text = " ".join(_prepare(quote).split())
+    for form in (_YEAR_FIRST, _DAY_FIRST, _WRITTEN):
+        written = form.search(text)
+        if written is None:
+            continue
+        statement = f"{text[: written.start()]}@{text[written.end() :]}"
+        if _TENDER_DEADLINE.fullmatch(statement) and value in stated_dates(written[0])[0]:
+            # A matching excerpt may have omitted "preliminär" before the deadline or an
+            # alternative date after it. PDF line breaks can occur inside the same sentence.
+            source = " ".join(_prepare(page).split())
+            wording = re.escape(text.removesuffix("."))
+            return re.search(rf"(?:^|(?<=[.!?]) ){wording}(?=$|\.(?: |$))", source) is not None
+    return False
 
 
 def states_percentage(text: str, value: float) -> bool:

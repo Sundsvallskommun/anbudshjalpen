@@ -10,8 +10,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.contracts import Checklist, deadline_kind
-from anbudsklar.models import Notice, Reminder
-from anbudsklar.search.checklists import checklist_payload, published_checklist, published_checklists
+from anbudsklar.documents.values import states_tender_deadline
+from anbudsklar.models import ChecklistRecord, Notice, Reminder
+from anbudsklar.search.checklists import (
+    PUBLISHED,
+    checklist_payload,
+    current_citation_pages,
+    published_checklist,
+    published_checklists,
+)
 from anbudsklar.services.dates import end_of_local_day, local_date, local_datetime
 
 REMINDER_LEAD = timedelta(days=2)
@@ -25,7 +32,9 @@ def key_date(checklist: Checklist, kind: str) -> date | None:
     return next((item.date for item in checklist.dates if item.kind == kind and item.date), None)
 
 
-def tender_deadline(notice: Notice, checklist: Checklist | None) -> datetime | None:
+async def tender_deadline(
+    session: AsyncSession, notice: Notice, record: ChecklistRecord | None
+) -> datetime | None:
     """When the tender period ends, or None while nobody knows.
 
     Usually the notice's deadline. A restricted procedure's notice only gives the last day
@@ -35,8 +44,33 @@ def tender_deadline(notice: Notice, checklist: Checklist | None) -> datetime | N
 
     if deadline_kind(notice.deadline_kind) == "tender":
         return notice.deadline_at
-    day = key_date(checklist, "sista_anbudsdag") if checklist else None
-    return end_of_local_day(day) if day else None
+    if record is None or record.status != PUBLISHED:
+        return None
+    day: date | None = None
+    sources: list[tuple[tuple[uuid.UUID, int], str]] = []
+    for item in checklist_payload(record).dates:
+        if item.kind != "sista_anbudsdag":
+            continue
+        citation = item.citation
+        if (
+            item.date is None
+            or (day is not None and item.date != day)
+            or citation.check not in {"verified", "moved"}
+        ):
+            return None
+        day = item.date
+        try:
+            doc_id = uuid.UUID(citation.document_id) if citation.document_id else record.document_id
+        except ValueError:
+            return None
+        sources.append(((doc_id, citation.found_page or citation.page), citation.quote))
+    if day is None:
+        return None
+    pages = await current_citation_pages(session, notice.id, [ref for ref, _ in sources])
+    if any(not states_tender_deadline(quote, day, pages.get(ref, "")) for ref, quote in sources):
+        return None
+    deadline = end_of_local_day(day)
+    return deadline if notice.deadline_at is None or deadline >= notice.deadline_at else None
 
 
 def question_deadline(notice: Notice, checklist: Checklist | None) -> datetime | None:

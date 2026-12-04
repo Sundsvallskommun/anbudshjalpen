@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useReviewDraft } from "../../../api/queries";
-import type { ChecklistView, NoticeDetail, UserView } from "../../../api/types";
+import type { NoticeChecklistView, NoticeDetail, UserView } from "../../../api/types";
 import { DeadlineBlock } from "../../../components/ui/DeadlineBlock";
 import { noticeDeadlineLabel } from "../../../lib/labels";
 import { StepNav, type StepMark, type StepValue } from "../../../components/ui/StepNav";
@@ -42,7 +42,7 @@ function useReview(notice: NoticeDetail): ReviewControls {
   };
 }
 
-function reviewMark(reviewed: ReviewedDraft | null, view: ChecklistView): StepMark | undefined {
+function reviewMark(reviewed: ReviewedDraft | null, view: NoticeChecklistView): StepMark | undefined {
   if (!reviewed) return undefined;
   const verdict = reviewVerdict(reviewGroups(reviewed.view, view.checklist));
   if (verdict.mustFix > 0) return "warning";
@@ -55,7 +55,7 @@ function reviewMark(reviewed: ReviewedDraft | null, view: ChecklistView): StepMa
  * bar, with sista anbudsdag at its end once it has stuck. Granska is marked when a review found gaps, or when
  * everything looked fine.
  */
-export function NoticeSteps({ notice, view, user }: { notice: NoticeDetail; view: ChecklistView; user: UserView | null }) {
+export function NoticeSteps({ notice, view, user }: { notice: NoticeDetail; view: NoticeChecklistView; user: UserView | null }) {
   const review = useReview(notice);
   const mark = reviewMark(review.reviewed, view);
   const marks: Partial<Record<StepValue, StepMark>> = mark ? { granska: mark } : {};

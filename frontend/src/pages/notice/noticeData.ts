@@ -2,7 +2,7 @@
  * What the notice page derives from a notice: the deadlines the backend reminds about, the documents citations refer
  * to, and the facts of the header in the reader's words. Pure functions, tested without rendering.
  */
-import type { ChecklistView, DateKind, IsoDate, NoticeDetail, ReminderKind } from "../../api/types";
+import type { NoticeChecklistView, DateKind, IsoDate, NoticeDetail, ReminderKind } from "../../api/types";
 import { calendarDateOf, swedishDate } from "../../lib/format";
 import { keyDateIndex } from "../../lib/keyDates";
 import { noticeDeadlineReminder, sourceLabel } from "../../lib/labels";
@@ -13,7 +13,7 @@ export { primaryDocumentId } from "../../components/ui/source/sourceTarget";
 export type DeadlineKind = Exclude<ReminderKind, "egen">;
 
 /** The checklist companies may rely on: published by inköp. A buyer also sees drafts, which are not this. */
-export function publishedChecklist(notice: Pick<NoticeDetail, "checklist">): ChecklistView | null {
+export function publishedChecklist(notice: Pick<NoticeDetail, "checklist">): NoticeChecklistView | null {
   return notice.checklist?.status === "published" ? notice.checklist : null;
 }
 

@@ -49,7 +49,7 @@ from anbudsklar.services.access import Viewer
 from anbudsklar.services.checklists import (
     checklist_progress,
     checklist_statuses,
-    to_checklist_view,
+    to_notice_checklist,
     visible_checklist,
 )
 from anbudsklar.services.cpv import normalize_cpv_codes
@@ -273,7 +273,7 @@ async def notice_detail(session: AsyncSession, notice_id: uuid.UUID, viewer: Vie
         documents=[document_info(document) for document, current in documents if current],
         historical_documents=[document_info(document) for document, current in documents if not current],
         unread_files=unread_files(notice),
-        checklist=to_checklist_view(checklist) if checklist else None,
+        checklist=to_notice_checklist(checklist) if checklist else None,
         checklist_progress=progress,
         match=match_view(match, summary) if match else None,
         published_answers=[published_answer_view(answer) for answer in answers],

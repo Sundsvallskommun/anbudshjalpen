@@ -5,7 +5,7 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router";
-import type { ChecklistView, NoticeDetail, ReviewView, UserView } from "../../../../api/types";
+import type { NoticeChecklistView, NoticeDetail, ReviewView, UserView } from "../../../../api/types";
 import { ErrorNotice } from "../../../../components/states";
 import { UploadIcon } from "../../../../components/ui/icons";
 import { NextStepCard } from "../../../../components/ui/NextStepCard";
@@ -91,7 +91,7 @@ export function ReviewStep({
   controls,
 }: {
   notice: NoticeDetail;
-  view: ChecklistView;
+  view: NoticeChecklistView;
   user: UserView | null;
   controls: ReviewControls;
 }) {
