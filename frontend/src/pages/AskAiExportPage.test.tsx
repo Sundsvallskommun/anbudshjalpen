@@ -2,7 +2,7 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnswerView } from "../api/types";
-import { STORAGE_KEY, type Turn } from "../components/ask/askAiState";
+import { saveConversations, type Turn } from "../components/ask/askAiState";
 import { answerNotInDocument, companyUser, NOTICE_ID, noticeDetail, profileChatView, publishedAnswer } from "../test/fixtures";
 import { baseRoutes, mockApi, renderApp } from "../test/render";
 import { answerCitationLine, citationLine } from "./AskAiExportPage";
@@ -20,7 +20,7 @@ const answerInDocument: AnswerView = {
 };
 
 function storeConversation(key: string, turns: Turn[]) {
-  window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ [key]: turns }));
+  saveConversations(companyUser.id, { [key]: turns });
 }
 
 beforeEach(() => {

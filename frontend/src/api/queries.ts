@@ -121,8 +121,12 @@ export function useSession() {
 
 /** Everything a user sees depends on who they are, so a login or logout refetches it all. */
 async function resetForNewUser(client: QueryClient, session: SessionView | undefined) {
-  client.removeQueries({ predicate: (query) => query.queryKey[0] !== "config" });
-  if (session) client.setQueryData(keys.session, session);
+  // Keep the session query itself: each mounted reader must observe the identity change immediately.
+  await client.cancelQueries({ queryKey: keys.session, exact: true });
+  client.removeQueries({ predicate: (query) => query.queryKey[0] !== "config" && query.queryKey[0] !== "session" });
+  client.setQueryData<SessionView>(keys.session, (previous) =>
+    session ?? (previous ? { ...previous, user: null, lab_companies: [] } : undefined),
+  );
   await client.invalidateQueries({ queryKey: keys.session });
 }
 
@@ -313,6 +317,7 @@ export function useUpdateProfile() {
 
 /** After the profile was saved, from the form or from Fråga AI: show it, and refetch what its fit decides. */
 async function afterProfileSaved(client: QueryClient, profile: CompanyView) {
+  if (client.getQueryData<SessionView>(keys.session)?.user?.company?.id !== profile.id) return;
   client.setQueryData<CompanyView>(keys.profile, profile);
   await Promise.all([
     client.invalidateQueries({ queryKey: keys.matches, exact: true }),

@@ -23,7 +23,7 @@ from anbudsklar.api.deps import (
 from anbudsklar.api.limits import rate_limited
 from anbudsklar.api.routers.profile import after_profile_chat
 from anbudsklar.api.schemas import AskRequest, AskView
-from anbudsklar.api.security import RULES_COOKIE, conversation_owner, set_rules_cookie
+from anbudsklar.api.security import RULES_COOKIE, conversation_binding, conversation_owner, set_rules_cookie
 from anbudsklar.services import ask as ask_service
 from anbudsklar.services.ai_usage import token_prices
 
@@ -46,8 +46,9 @@ async def ask(
     refresher: MatchRefresherDep,
 ) -> AskView:
     owner = conversation_owner(request.cookies.get(RULES_COOKIE))
+    binding = conversation_binding(request, owner)
     rules_session_id = str(body.rules_session_id) if body.rules_session_id else None
-    if rules_session_id is not None and not conversations.belongs_to(rules_session_id, owner):
+    if rules_session_id is not None and not conversations.belongs_to(rules_session_id, binding):
         rules_session_id = None  # expired, or handed to another browser: start a new conversation
     async with slots.hold():
         view = await ask_service.ask(
@@ -61,7 +62,7 @@ async def ask(
         )
     await session.commit()
     if view.rules is not None and view.rules.answer.session_id:
-        conversations.bind(view.rules.answer.session_id, owner)
+        conversations.bind(view.rules.answer.session_id, binding)
     set_rules_cookie(response, owner, settings)
     response.headers["Cache-Control"] = "no-store"
     if view.profile is not None:

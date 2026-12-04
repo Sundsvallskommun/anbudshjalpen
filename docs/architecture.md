@@ -156,7 +156,7 @@ publicerade.
 
 ## Dataskydd i designen
 
-- Ett företag kommer bara åt sina egna profiler, träffar, påminnelser och svar.
+- Ett företag kommer bara åt sina egna profiler, träffar, påminnelser och svar. Fråga AI tömmer historik och oskickad text vid användarbyte eller utloggning.
 - Inköp ser av företagens profiler bara det matchningen läser, och bara som svar på ett tänkt uppdrag under Möjliga
   anbudsgivare: namn, CPV-koder, kommuner, antal anställda och de ord i beskrivningen som uppdraget delar. Aldrig
   beskrivningen i sin helhet, omsättningen, försäkringen eller referenserna, och aldrig företagens träffar, frågor eller

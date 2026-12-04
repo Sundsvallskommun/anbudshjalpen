@@ -3,6 +3,9 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  companyUser,
+  labUser,
+  session,
   CHECKLIST_ID,
   DOCUMENT_ID,
   NOTICE_ID,
@@ -219,6 +222,21 @@ describe("useUpdateProfile", () => {
     public_references: profile.public_references,
   };
 
+  it("keeps the next company's profile when the previous save finishes after a switch", async () => {
+    const { client, wrapper } = setup();
+    client.setQueryData(keys.session, session(companyUser));
+    const nextProfile = { ...profile, id: labUser.company!.id, name: labUser.company!.name };
+    mockApi([{ method: "PUT", path: "/api/profile", body: () => {
+      client.setQueryData(keys.session, session(labUser));
+      client.setQueryData(keys.profile, nextProfile);
+      return { ...profile, fitting_notices: 2 } satisfies ProfileSaved;
+    } }]);
+
+    const { result } = renderHook(() => useUpdateProfile(), { wrapper });
+    await act(() => result.current.mutateAsync(update));
+    expect(client.getQueryData(keys.profile)).toEqual(nextProfile);
+  });
+
   it("gives the count of fitting notices to the page, keeps the profile and refetches what the fit changes", async () => {
     const saved: ProfileSaved = { ...profile, fitting_notices: 2 };
     const calls = mockApi([
@@ -231,6 +249,7 @@ describe("useUpdateProfile", () => {
     renderHook(() => useNotices({ limit: 20, offset: 0 }), { wrapper });
     await waitFor(() => expect(calls).toHaveLength(2));
 
+    client.setQueryData(keys.session, session(companyUser));
     const { result } = renderHook(() => useUpdateProfile(), { wrapper });
     const answer = await act(() => result.current.mutateAsync(update));
 

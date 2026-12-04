@@ -134,6 +134,13 @@ def conversation_owner(presented: str | None) -> str:
     return secrets.token_urlsafe(32)
 
 
+def conversation_binding(request: Request, owner: str) -> str:
+    """Bind signed-in conversations to their login even if a late response renews the browser cookie."""
+    token = request.cookies.get(SESSION_COOKIE)
+    sessions: SessionStore = request.app.state.sessions
+    return f"{owner}:{token}" if token and sessions.user_id(token) is not None else owner
+
+
 def set_session_cookie(response: Response, token: str, settings: Settings) -> None:
     response.set_cookie(
         SESSION_COOKIE,
@@ -144,6 +151,7 @@ def set_session_cookie(response: Response, token: str, settings: Settings) -> No
         secure=settings.cookie_secure,
         samesite="lax",
     )
+    response.delete_cookie(RULES_COOKIE, path=RULES_COOKIE_PATH)
 
 
 def set_rules_cookie(response: Response, owner: str, settings: Settings) -> None:
@@ -161,6 +169,7 @@ def set_rules_cookie(response: Response, owner: str, settings: Settings) -> None
 
 
 def clear_session_cookie(response: Response, settings: Settings) -> None:
+    response.delete_cookie(RULES_COOKIE, path=RULES_COOKIE_PATH)
     response.delete_cookie(
         SESSION_COOKIE, path="/", httponly=True, secure=settings.cookie_secure, samesite="lax"
     )

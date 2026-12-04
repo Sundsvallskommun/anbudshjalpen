@@ -85,24 +85,17 @@ function isTurn(value: unknown): value is Turn {
   return typeof turn.id === "number" && typeof turn.question === "string" && "answer" in turn && "rules" in turn;
 }
 
-/**
- * The conversations kept in this tab; anything unreadable counts as none. The conversations about the rules and
- * the profile from before decision 0026 become the general conversation, in the order they were asked.
- */
-export function loadConversations(storage: Storage | null = sessionStorageOrNull()): Conversations {
+/** Restore only answered turns written for the current reader. Ownerless legacy data is discarded. */
+export function loadConversations(owner: string, storage: Storage | null = sessionStorageOrNull()): Conversations {
   try {
     const raw = storage?.getItem(STORAGE_KEY);
     if (!raw) return {};
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null) return {};
+    const saved: unknown = JSON.parse(raw);
+    if (typeof saved !== "object" || saved === null || !("owner" in saved) || saved.owner !== owner ||
+      !("places" in saved) || typeof saved.places !== "object" || saved.places === null) return {};
     const conversations: Conversations = {};
-    for (const [key, turns] of Object.entries(parsed as Record<string, unknown>)) {
-      const place = parsePlaceKey(key);
-      if (!place || !Array.isArray(turns)) continue;
-      // A turn kept before the profile could be a subject has no `profile`.
-      const read = turns.filter(isTurn).map((turn) => ({ ...turn, profile: turn.profile ?? null, error: null }));
-      const into = placeKey(place);
-      conversations[into] = [...(conversations[into] ?? []), ...read].sort((a, b) => a.id - b.id);
+    for (const [key, turns] of Object.entries(saved.places)) {
+      if (parsePlaceKey(key) && Array.isArray(turns)) conversations[key] = turns.filter(isTurn);
     }
     return conversations;
   } catch {
@@ -111,7 +104,7 @@ export function loadConversations(storage: Storage | null = sessionStorageOrNull
 }
 
 /** Keeps the answered turns: a question on its way or one that failed is not worth a reload. */
-export function saveConversations(conversations: Conversations, storage: Storage | null = sessionStorageOrNull()) {
+export function saveConversations(owner: string, conversations: Conversations, storage: Storage | null = sessionStorageOrNull()) {
   try {
     const kept: Conversations = {};
     for (const [key, turns] of Object.entries(conversations)) {
@@ -119,7 +112,7 @@ export function saveConversations(conversations: Conversations, storage: Storage
       if (answered.length > 0) kept[key] = answered;
     }
     if (Object.keys(kept).length === 0) storage?.removeItem(STORAGE_KEY);
-    else storage?.setItem(STORAGE_KEY, JSON.stringify(kept));
+    else storage?.setItem(STORAGE_KEY, JSON.stringify({ owner, places: kept }));
   } catch {
     // Full or blocked storage: the conversation still lives in memory for this page.
   }

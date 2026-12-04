@@ -1,7 +1,7 @@
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AnswerView, AskView, RulesView } from "../../api/types";
+import type { AnswerView, AskView, RulesView, UserView } from "../../api/types";
 import {
   answerNotInDocument,
   companyUser,
@@ -16,7 +16,7 @@ import {
 } from "../../test/fixtures";
 import { baseRoutes, mockApi, renderApp, type MockRoute } from "../../test/render";
 import { READY_TEXT } from "./AskAiPanel";
-import { hasBeenWelcomed, markWelcomed, STORAGE_KEY, VISITOR, WELCOMED_KEY } from "./askAiState";
+import { hasBeenWelcomed, markWelcomed, saveConversations, STORAGE_KEY, VISITOR, WELCOMED_KEY } from "./askAiState";
 
 const ASK = "/api/ask";
 
@@ -151,11 +151,11 @@ describe("Fråga AI (decision 0014)", () => {
     const { answer_citations: _dropped, ...older } = answerInDocument.answer;
     window.sessionStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({
+      JSON.stringify({ owner: companyUser.id, places: {
         [`notice:${NOTICE_ID}`]: [
           { id: 1, question: "Vilka försäkringar måste vi ha?", answer: { ...answerInDocument, answer: older }, rules: null, error: null },
         ],
-      }),
+      } }),
     );
     mockApi([...baseRoutes(companyUser), noticeRoute]);
     renderApp(`/upphandlingar/${NOTICE_ID}`);
@@ -171,7 +171,7 @@ describe("Fråga AI (decision 0014)", () => {
     let panel = await openPanel();
     await ask(panel, "Vilka försäkringar måste vi ha?");
     await answerTo(panel, "Vilka försäkringar måste vi ha?", LEAD);
-    expect(JSON.parse(window.sessionStorage.getItem(STORAGE_KEY) ?? "{}")[`notice:${NOTICE_ID}`]).toHaveLength(1);
+    expect(JSON.parse(window.sessionStorage.getItem(STORAGE_KEY) ?? "{}").places[`notice:${NOTICE_ID}`]).toHaveLength(1);
 
     cleanup();
     renderApp(`/upphandlingar/${NOTICE_ID}`);
@@ -340,6 +340,44 @@ describe("Fråga AI (decision 0014)", () => {
     // The tools fold into the design system's summary, the last one showing.
     expect(within(answer).getByRole("button", { name: /Spara profilen/u, expanded: false })).toBeInTheDocument();
     expect(calls.find((call) => call.path === ASK)?.body).toEqual({ question: "Vi har numera tolv anställda", notice_id: null, history: [], rules_session_id: null });
+  });
+
+  it("clears conversations, unsent text and outgoing context when a shared tab changes users", async () => {
+    const next = { ...companyUser, id: "00000000-0000-4000-8000-000000000022",
+      company: { id: "00000000-0000-4000-8000-000000000023", name: "Nästa demoföretag" } };
+    let current: UserView | null = companyUser;
+    for (const owner of [VISITOR, companyUser.id, next.id]) markWelcomed(owner);
+    const calls = mockApi([
+      { method: "GET", path: "/api/config", body: config },
+      { method: "GET", path: "/api/session", body: () => session(current) },
+      { method: "POST", path: "/api/session/logout", status: 204, body: () => { current = null; } },
+      { method: "POST", path: "/api/session/login", body: () => { current = next; return session(current); } },
+      ...listRoutes,
+      { method: "POST", path: ASK, body: fromRules },
+    ]);
+    const previous = "Vilka regler gäller för vår plan?";
+    saveConversations(companyUser.id, { general: [{ id: 1, question: previous, rules: rulesView, answer: null, profile: null, error: null }] });
+    renderApp("/upphandlingar");
+    const panel = await openPanel();
+    await within(panel).findByText(previous);
+    await userEvent.type(within(panel).getByRole("textbox"), "Oskickat meddelande");
+    await userEvent.click(within(panel).getByRole("button", { name: "Stäng panelen" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Konto: Anna Berg/u }));
+    await userEvent.click(await screen.findByRole("button", { name: "Logga ut" }));
+    const navigation = screen.getByRole("navigation", { name: "Huvudmeny" });
+    await userEvent.click(await within(navigation).findByRole("link", { name: "Logga in" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Fortsätt som Anna, företagare" }));
+    await screen.findByRole("button", { name: "Konto: Anna Berg, Nästa demoföretag" });
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Välj vem du är i demon" })).toBeNull());
+    const currentPanel = await openPanel();
+    expect(within(currentPanel).queryByText(previous)).toBeNull();
+    expect(within(currentPanel).getByRole("textbox").textContent).toBe("");
+    await userEvent.click(within(currentPanel).getByRole("button", { name: "Hur lång är avtalsspärren?" }));
+    await waitFor(() => expect(calls.find((call) => call.path === ASK)?.body).toMatchObject({ history: [], rules_session_id: null }));
+    cleanup();
+    renderApp("/fraga-ai/utskrift?amne=general");
+    await screen.findByRole("heading", { name: "Frågor och svar" });
+    expect(screen.queryByText(previous)).toBeNull();
   });
 
   it("offers the profile's examples only to a signed-in company", async () => {

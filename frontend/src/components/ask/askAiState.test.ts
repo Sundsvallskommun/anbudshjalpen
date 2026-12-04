@@ -61,31 +61,33 @@ describe("the panel's conversations", () => {
 
   it("keeps only the answered turns in this tab's storage, and reads them back", () => {
     const storage = memoryStorage();
-    saveConversations({ general: [answered, pending, failed], [`notice:${NOTICE_ID}`]: [pending] }, storage);
+    saveConversations("company-a", { general: [answered, pending, failed], [`notice:${NOTICE_ID}`]: [pending] }, storage);
 
-    const kept = loadConversations(storage);
+    const kept = loadConversations("company-a", storage);
     expect(Object.keys(kept)).toEqual(["general"]);
     expect(kept.general?.map((turn) => turn.id)).toEqual([1]);
     expect(isAnswered(answered) && isPending(pending) && !isPending(failed)).toBe(true);
   });
 
-  it("merges the conversations about the rules and the profile kept before decision 0026, in the order asked", () => {
+  it("drops ownerless history and keeps one reader's turns out of another reader's conversation", () => {
     const storage = memoryStorage();
-    storage.setItem(STORAGE_KEY, JSON.stringify({ profile: [fromProfile], rules: [answered, fromRules] }));
-    const kept = loadConversations(storage);
-    expect(Object.keys(kept)).toEqual(["general"]);
-    expect(kept.general?.map((turn) => turn.id)).toEqual([1, 4, 5]);
+    storage.setItem(STORAGE_KEY, JSON.stringify({ general: [fromProfile] }));
+    expect(loadConversations("company-a", storage)).toEqual({});
+    saveConversations("company-a", { general: [fromRules] }, storage);
+    expect(loadConversations("company-b", storage)).toEqual({});
+    saveConversations("company-b", {}, storage);
+    expect(loadConversations("company-a", storage)).toEqual({});
   });
 
   it("clears the storage when nothing is left, and shrugs at unreadable storage", () => {
     const storage = memoryStorage();
     storage.setItem(STORAGE_KEY, "{not json");
-    expect(loadConversations(storage)).toEqual({});
+    expect(loadConversations("company-a", storage)).toEqual({});
     storage.setItem(STORAGE_KEY, JSON.stringify({ "notice:x": [{ id: 1 }], general: "nej" }));
-    expect(loadConversations(storage)).toEqual({});
-    saveConversations({ general: [pending] }, storage);
+    expect(loadConversations("company-a", storage)).toEqual({});
+    saveConversations("company-a", { general: [pending] }, storage);
     expect(storage.getItem(STORAGE_KEY)).toBeNull();
-    expect(loadConversations(null)).toEqual({});
+    expect(loadConversations("company-a", null)).toEqual({});
   });
 
   it("knows which subject answered a turn", () => {
