@@ -9,6 +9,8 @@ export interface Autosave {
   checklist: Checklist;
   /** The working copy as of now, for actions that run later (an "Ångra" in a toast). */
   latest: RefObject<Checklist>;
+  /** Last acknowledged revision of this working copy, even if another tab changes the query cache. */
+  saved: RefObject<ChecklistView>;
   /** Shows a change at once and saves it. */
   change: (next: Checklist) => void;
   state: SaveState;
@@ -34,8 +36,7 @@ export function useChecklistAutosave(view: ChecklistView): Autosave {
   const pending = useRef<Checklist | null>(null);
   const running = useRef<Promise<void> | null>(null);
   const failure = useRef<unknown>(null);
-  const note = useRef(view.reviewer_note);
-  note.current = view.reviewer_note;
+  const saved = useRef(view);
   const send = useRef(update.mutateAsync);
   send.current = update.mutateAsync;
 
@@ -45,10 +46,14 @@ export function useChecklistAutosave(view: ChecklistView): Autosave {
       pending.current = null;
       setState("saving");
       try {
-        const saved = await send.current({ checklist: sent, reviewer_note: note.current });
+        saved.current = await send.current({
+          revision: saved.current.revision,
+          checklist: sent,
+          reviewer_note: saved.current.reviewer_note,
+        });
         if (latest.current === sent) {
-          latest.current = saved.checklist;
-          setChecklist(saved.checklist);
+          latest.current = saved.current.checklist;
+          setChecklist(saved.current.checklist);
         }
       } catch (caught) {
         pending.current ??= sent;
@@ -88,5 +93,5 @@ export function useChecklistAutosave(view: ChecklistView): Autosave {
 
   const retry = useCallback(() => void start(), [start]);
 
-  return { checklist, latest, change, state, error, retry, flush };
+  return { checklist, latest, saved, change, state, error, retry, flush };
 }

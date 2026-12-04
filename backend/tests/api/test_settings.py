@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+from uuid import UUID
+
 import httpx
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.ai.heuristic import HeuristicEngine
@@ -84,6 +88,25 @@ async def test_turning_the_review_off_publishes_what_waits_and_what_comes(
     assert (await interpret_document(db_session, HeuristicEngine(), later_document.id)).status == "draft"
     await db_session.refresh(draft)
     assert draft.status == "published"
+
+
+@pytest.mark.parametrize("age", [timedelta(days=1), timedelta(0)])
+async def test_turning_review_off_preserves_a_publication_at_least_as_recent_as_the_draft(
+    client: httpx.AsyncClient, db_session: AsyncSession, demo: Demo, age: timedelta
+) -> None:
+    older = await add_checklist(db_session, demo.notice, demo.document, demo_checklist(demo), status="draft")
+    older.created_at = demo.checklist.created_at - age
+    older.id = UUID(int=1)  # A tie in the transaction timestamp must preserve the published decision.
+    await db_session.flush()
+    await login(client, "inkopare")
+
+    response = await client.put("/api/admin/settings", json={"review_required": False})
+    assert response.json()["published_now"] == 0
+    await db_session.refresh(older)
+    assert older.status == "draft"
+    await client.post("/api/session/logout")
+    detail = (await client.get(f"/api/notices/{demo.notice.id}")).json()
+    assert detail["checklist"]["id"] == str(demo.checklist.id)
 
 
 def demo_checklist(demo: Demo):

@@ -9,6 +9,7 @@ queries can be scoped per company.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from typing import Any, ClassVar
 
@@ -253,6 +254,9 @@ class ChecklistRecord(Base):
     id: Mapped[uuid.UUID] = _uuid_pk()
     notice_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("notices.id", ondelete="CASCADE"))
     document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    __mapper_args__: Mapping[str, object] = {"version_id_col": revision}
+
     status: Mapped[str] = mapped_column(String(16), default="draft")
     engine: Mapped[str] = mapped_column(String(32))
     model: Mapped[str | None] = mapped_column(Text)

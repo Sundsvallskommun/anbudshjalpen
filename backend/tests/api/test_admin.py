@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
@@ -9,15 +10,18 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from anbudsklar.ai.heuristic import HeuristicEngine
-from anbudsklar.models import AiCall, ChecklistRecord, Document, JobRun, Reminder
+from anbudsklar.api.schemas import ChecklistUpdate
+from anbudsklar.contracts import Checklist
+from anbudsklar.models import AiCall, ChecklistRecord, Document, JobRun, Notice, Reminder
 from anbudsklar.services import jobs
-from anbudsklar.services.checklists import interpret_changed
+from anbudsklar.services.checklists import interpret_changed, update_checklist
 from anbudsklar.services.dates import end_of_local_day
 from anbudsklar.services.deadlines import planned_due_at
+from anbudsklar.services.errors import ConflictError
 from anbudsklar.services.jobs import JobContext
 
 from .factories import (
@@ -78,19 +82,78 @@ async def test_approve_then_publish(client: httpx.AsyncClient, db_session: Async
     )
     await login(client, "inkopare")
     base = f"/api/admin/checklists/{draft.id}"
-    early = await client.post(f"{base}/publish")
+    early = await client.post(f"{base}/publish", json={"revision": draft.revision})
     assert early.status_code == 409
     assert "godkännas" in early.json()["detail"]
 
-    approved = (await client.post(f"{base}/approve")).json()
+    approved = (await client.post(f"{base}/approve", json={"revision": draft.revision})).json()
     assert approved["status"] == "approved"
     assert approved["approved_at"] is not None
-    published = (await client.post(f"{base}/publish")).json()
+    published = (await client.post(f"{base}/publish", json={"revision": draft.revision})).json()
     assert published["status"] == "published"
 
     await client.post("/api/session/logout")
     detail = (await client.get(f"/api/notices/{demo.notice.id}")).json()
     assert detail["checklist"]["id"] == str(draft.id)
+
+
+async def test_decisions_apply_only_to_the_checklist_revision_shown_to_the_buyer(
+    client: httpx.AsyncClient, db_session: AsyncSession, demo: Demo
+) -> None:
+    draft = await add_checklist(
+        db_session, demo.notice, demo.document, demo_checklist(demo.fragestopp, demo.deadline), status="draft"
+    )
+    await login(client, "inkopare")
+    base = f"/api/admin/checklists/{draft.id}"
+    first = (await client.get(base)).json()
+    second = (await client.get(base)).json()
+    second["checklist"]["summary"] = "Inköps senast granskade innehåll."
+    saved = await client.put(base, json={"revision": second["revision"], "checklist": second["checklist"]})
+    assert saved.status_code == 200 and saved.json()["revision"] > second["revision"]
+
+    stale_edit = await client.put(base, json={"revision": first["revision"], "checklist": first["checklist"]})
+    stale_approval = await client.post(f"{base}/approve", json={"revision": first["revision"]})
+    assert stale_edit.status_code == stale_approval.status_code == 409
+    latest = (await client.get(base)).json()
+    assert latest["status"] == "draft" and latest["checklist"]["summary"] == second["checklist"]["summary"]
+    approved = await client.post(f"{base}/approve", json={"revision": latest["revision"]})
+    assert approved.status_code == 200
+    assert (await client.post(f"{base}/publish", json={"revision": latest["revision"]})).status_code == 409
+    assert (
+        await client.post(f"{base}/publish", json={"revision": approved.json()["revision"]})
+    ).status_code == 200
+
+
+async def test_only_one_concurrent_save_can_replace_a_reviewed_revision(database_url: str) -> None:
+    engine = create_async_engine(database_url)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    checklist = Checklist(summary="Fiktivt skolunderlag.", requirements=[])
+    try:
+        async with sessions.begin() as session:
+            notice = await add_notice(session, external_id="TEST-SAMTIDIG")
+            main = await add_document(session, notice, ["Fiktiva krav."])
+            draft = await add_checklist(session, notice, main, checklist, status="draft")
+        revision = draft.revision
+
+        async def edit(note: str) -> str | None:
+            async with sessions.begin() as session:
+                change = ChecklistUpdate(revision=revision, checklist=checklist, reviewer_note=note)
+                try:
+                    saved = await update_checklist(session, draft.id, change)
+                except ConflictError:
+                    return None
+                return saved.reviewer_note
+
+        outcomes = await asyncio.gather(edit("Första flikens notering"), edit("Andra flikens notering"))
+        assert outcomes.count(None) == 1
+        async with sessions.begin() as session:
+            stored = await session.get(ChecklistRecord, draft.id)
+            assert stored is not None and stored.revision == revision + 1
+            assert stored.reviewer_note is not None and stored.reviewer_note in outcomes
+    finally:
+        async with sessions.begin() as session:
+            await session.execute(delete(Notice).where(Notice.external_id == "TEST-SAMTIDIG"))
+        await engine.dispose()
 
 
 async def test_reject_with_a_note(client: httpx.AsyncClient, db_session: AsyncSession, demo: Demo) -> None:
@@ -99,11 +162,17 @@ async def test_reject_with_a_note(client: httpx.AsyncClient, db_session: AsyncSe
     )
     await login(client, "inkopare")
     base = f"/api/admin/checklists/{draft.id}"
-    assert (await client.post(f"{base}/reject", json={"note": "x"})).status_code == 422
-    rejected = (await client.post(f"{base}/reject", json={"note": "Saknar krav på F-skatt."})).json()
+    assert (
+        await client.post(f"{base}/reject", json={"revision": draft.revision, "note": "x"})
+    ).status_code == 422
+    rejected = (
+        await client.post(
+            f"{base}/reject", json={"revision": draft.revision, "note": "Saknar krav på F-skatt."}
+        )
+    ).json()
     assert rejected["status"] == "rejected"
     assert rejected["reviewer_note"] == "Saknar krav på F-skatt."
-    assert (await client.post(f"{base}/approve")).status_code == 409
+    assert (await client.post(f"{base}/approve", json={"revision": draft.revision})).status_code == 409
 
 
 async def test_a_rejected_checklist_is_never_approved_until_it_is_opened_as_a_draft_again(
@@ -114,25 +183,29 @@ async def test_a_rejected_checklist_is_never_approved_until_it_is_opened_as_a_dr
     )
     await login(client, "inkopare")
     base = f"/api/admin/checklists/{draft.id}"
-    assert (await client.post(f"{base}/reopen")).status_code == 409  # only a rejected one
-    await client.post(f"{base}/reject", json={"note": "Saknar krav på F-skatt."})
+    assert (
+        await client.post(f"{base}/reopen", json={"revision": draft.revision})
+    ).status_code == 409  # only a rejected one
+    await client.post(f"{base}/reject", json={"revision": draft.revision, "note": "Saknar krav på F-skatt."})
 
-    refused = await client.post(f"{base}/approve")
+    refused = await client.post(f"{base}/approve", json={"revision": draft.revision})
     assert refused.status_code == 409
     assert "avvisad checklista kan inte godkännas" in refused.json()["detail"]
-    unpublished = await client.post(f"{base}/publish")
+    unpublished = await client.post(f"{base}/publish", json={"revision": draft.revision})
     assert unpublished.status_code == 409
     assert "avvisad checklista kan inte publiceras" in unpublished.json()["detail"]
 
-    reopened = await client.post(f"{base}/reopen")
+    reopened = await client.post(f"{base}/reopen", json={"revision": draft.revision})
     assert reopened.status_code == 200, reopened.text
     assert reopened.json()["status"] == "draft"
     assert (
         reopened.json()["reviewer_note"] == "Saknar krav på F-skatt."
     )  # why it was rejected, until replaced
-    assert (await client.post(f"{base}/reopen")).status_code == 409
-    assert (await client.post(f"{base}/approve")).json()["status"] == "approved"
-    already = await client.post(f"{base}/approve")
+    assert (await client.post(f"{base}/reopen", json={"revision": draft.revision})).status_code == 409
+    assert (await client.post(f"{base}/approve", json={"revision": draft.revision})).json()[
+        "status"
+    ] == "approved"
+    already = await client.post(f"{base}/approve", json={"revision": draft.revision})
     assert (already.status_code, already.json()["detail"]) == (409, "Checklistan är redan godkänd.")
 
 
@@ -141,16 +214,22 @@ async def test_a_withdrawn_checklist_reopens_as_an_unpublished_draft(
 ) -> None:
     await login(client, "inkopare")
     base = f"/api/admin/checklists/{demo.checklist.id}"
-    assert (await client.post(f"{base}/reopen")).status_code == 409  # published: withdraw it first
-    await client.post(f"{base}/withdraw", json={"note": "Fel datum för frågestopp."})
-    reopened = (await client.post(f"{base}/reopen")).json()
+    assert (
+        await client.post(f"{base}/reopen", json={"revision": demo.checklist.revision})
+    ).status_code == 409  # published: withdraw it first
+    await client.post(
+        f"{base}/withdraw", json={"revision": demo.checklist.revision, "note": "Fel datum för frågestopp."}
+    )
+    reopened = (await client.post(f"{base}/reopen", json={"revision": demo.checklist.revision})).json()
     assert (reopened["status"], reopened["approved_at"], reopened["published_at"]) == ("draft", None, None)
     assert reopened["reviewer_note"] == "Fel datum för frågestopp."
 
     await client.post("/api/session/logout")
     assert (await client.get(f"/api/notices/{demo.notice.id}")).json()["checklist"] is None  # still not shown
     await login(client, "foretagare")
-    assert (await client.post(f"{base}/reopen")).status_code == 403
+    assert (
+        await client.post(f"{base}/reopen", json={"revision": demo.checklist.revision})
+    ).status_code == 403
 
 
 async def test_edits_are_verified_again_and_need_a_new_approval(
@@ -168,7 +247,7 @@ async def test_edits_are_verified_again_and_need_a_new_approval(
     await login(client, "inkopare")
     response = await client.put(
         f"/api/admin/checklists/{draft.id}",
-        json={"checklist": edited, "reviewer_note": "Lade till ISO-krav."},
+        json={"revision": draft.revision, "checklist": edited, "reviewer_note": "Lade till ISO-krav."},
     )
     assert response.status_code == 200, response.text
     body = response.json()
@@ -180,7 +259,8 @@ async def test_edits_are_verified_again_and_need_a_new_approval(
     assert body["verification"]["citations_verified"] >= 1
 
     published = await client.put(
-        f"/api/admin/checklists/{demo.checklist.id}", json={"checklist": edited, "reviewer_note": None}
+        f"/api/admin/checklists/{demo.checklist.id}",
+        json={"revision": demo.checklist.revision, "checklist": edited, "reviewer_note": None},
     )
     assert published.status_code == 409
 
@@ -405,12 +485,20 @@ async def test_a_published_checklist_can_be_withdrawn_corrected_and_published_ag
 
     await login(client, "inkopare")
     base = f"/api/admin/checklists/{demo.checklist.id}"
-    assert (await client.post(f"{base}/withdraw", json={"note": "x"})).status_code == 422
-    withdrawn = await client.post(f"{base}/withdraw", json={"note": "Fel datum för frågestopp."})
+    assert (
+        await client.post(f"{base}/withdraw", json={"revision": demo.checklist.revision, "note": "x"})
+    ).status_code == 422
+    withdrawn = await client.post(
+        f"{base}/withdraw", json={"revision": demo.checklist.revision, "note": "Fel datum för frågestopp."}
+    )
     assert withdrawn.status_code == 200, withdrawn.text
     assert withdrawn.json()["status"] == "rejected"
     assert withdrawn.json()["reviewer_note"] == "Fel datum för frågestopp."
-    assert (await client.post(f"{base}/withdraw", json={"note": "Igen, igen."})).status_code == 409
+    assert (
+        await client.post(
+            f"{base}/withdraw", json={"revision": demo.checklist.revision, "note": "Igen, igen."}
+        )
+    ).status_code == 409
     assert demo.notice.updated_at > touched  # matches are assessed again
     assert reminder.due_at == planned_due_at(earlier_fragestopp)  # follows the checklist now shown
 
@@ -420,11 +508,15 @@ async def test_a_published_checklist_can_be_withdrawn_corrected_and_published_ag
 
     await login(client, "inkopare")
     corrected = demo_checklist(demo.fragestopp, demo.deadline).model_dump(mode="json")
-    edited = await client.put(base, json={"checklist": corrected, "reviewer_note": "Rättat."})
+    edited = await client.put(
+        base, json={"revision": demo.checklist.revision, "checklist": corrected, "reviewer_note": "Rättat."}
+    )
     assert edited.json()["status"] == "draft"
     assert edited.json()["published_at"] is None
-    await client.post(f"{base}/approve")
-    assert (await client.post(f"{base}/publish")).json()["status"] == "published"
+    await client.post(f"{base}/approve", json={"revision": demo.checklist.revision})
+    assert (await client.post(f"{base}/publish", json={"revision": demo.checklist.revision})).json()[
+        "status"
+    ] == "published"
     assert reminder.due_at == planned_due_at(demo.fragestopp)
 
 
@@ -436,7 +528,8 @@ async def test_drafts_cannot_be_withdrawn(
     )
     await login(client, "inkopare")
     response = await client.post(
-        f"/api/admin/checklists/{draft.id}/withdraw", json={"note": "Inte publicerad."}
+        f"/api/admin/checklists/{draft.id}/withdraw",
+        json={"revision": draft.revision, "note": "Inte publicerad."},
     )
     assert response.status_code == 409
 

@@ -285,6 +285,7 @@ class VerificationSummary(ApiModel):
 
 
 class ChecklistView(ApiModel):
+    revision: int
     id: uuid.UUID
     notice_id: uuid.UUID
     document_id: uuid.UUID
@@ -649,12 +650,16 @@ class ChecklistAdminItem(ApiModel):
     requirement_count: int
 
 
-class ChecklistUpdate(ApiModel):
+class ChecklistRevision(ApiModel):
+    revision: int = Field(ge=1)
+
+
+class ChecklistUpdate(ChecklistRevision):
     checklist: Checklist
     reviewer_note: str | None = Field(default=None, max_length=2000)
 
 
-class RejectRequest(ApiModel):
+class RejectRequest(ChecklistRevision):
     note: str = Field(min_length=3, max_length=2000)
 
 
