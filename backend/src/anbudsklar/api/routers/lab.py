@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from anbudsklar.api.deps import BuyerEnabledDep, SessionDep, SessionStoreDep, SettingsDep
 from anbudsklar.api.limits import rate_limited
 from anbudsklar.api.schemas import LabCreateRequest, LabLoginRequest, SessionView
-from anbudsklar.api.security import SESSION_COOKIE, SessionStore, set_session_cookie
+from anbudsklar.api.security import SessionStore, begin_session
 from anbudsklar.config import Settings
 from anbudsklar.models import User
 from anbudsklar.services.dates import utcnow
@@ -37,12 +37,10 @@ async def _sign_in(
 ) -> SessionView:
     """The same session as the persona login gives: a new id, the old one forgotten."""
 
-    previous = request.cookies.get(SESSION_COOKIE)
-    if previous:
-        store.delete(previous)
-    set_session_cookie(response, store.create(user.id), settings)
+    scope = begin_session(request, response, store, user.id, settings)
     response.headers["Cache-Control"] = "no-store"
     return SessionView(
+        conversation_scope=scope,
         user=await user_view(session, user),
         personas=await list_personas(session, available_roles(buyer_enabled=buyer_enabled)),
         lab_companies=await list_lab_companies(session, now=utcnow()),

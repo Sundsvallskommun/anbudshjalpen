@@ -76,7 +76,7 @@ const OLD_STEP = "fraga";
 export function AskAiProvider({ children }: { children: ReactNode }) {
   const session = useSession();
   const user = session.data?.user;
-  const owner = session.data ? (user?.id ?? VISITOR) : null;
+  const owner = session.data?.conversation_scope ?? null;
   const [reader, setReader] = useState(owner);
   const [conversations, setConversations] = useState<Conversations>(() => owner ? loadConversations(owner) : {});
   const [notice, setNoticeState] = useState<NoticeDetail | null>(null);
@@ -138,6 +138,7 @@ export function AskAiProvider({ children }: { children: ReactNode }) {
         {
           question: text,
           notice_id: place.kind === "notice" ? place.noticeId : null,
+          conversation_scope: owner,
           history: historyOf(earlier),
           rules_session_id: latestRulesSession(earlier),
         },

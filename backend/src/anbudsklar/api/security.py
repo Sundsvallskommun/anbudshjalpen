@@ -12,6 +12,7 @@ with a cookie of their own because anonymous visitors use Regelhjälpen too.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import secrets
 import time
@@ -26,6 +27,7 @@ from anbudsklar.config import Settings
 
 SESSION_COOKIE = "anbudsklar_session"
 RULES_COOKIE = "anbudsklar_regelhjalpen"
+VISITOR_CHAT_COOKIE = "anbudsklar_besokssamtal"
 # Sent to every /api route: both Regelhjälpen's own endpoint and Fråga AI's continue a conversation.
 RULES_COOKIE_PATH = "/api"
 SESSION_MAX_AGE_SECONDS = 8 * 60 * 60
@@ -141,6 +143,41 @@ def conversation_binding(request: Request, owner: str) -> str:
     return f"{owner}:{token}" if token and sessions.user_id(token) is not None else owner
 
 
+def login_conversation_scope(token: str) -> str:
+    """A public storage namespace unique to this high-entropy login token; it carries no authority."""
+    return hashlib.sha256(b"anbudsklar/chat/v1/" + token.encode("ascii")).hexdigest()
+
+
+def visitor_conversation_scope(request: Request, response: Response, settings: Settings) -> str:
+    """A visitor can reload a tab. Logging in or out ends that anonymous conversation as well."""
+    presented = request.cookies.get(VISITOR_CHAT_COOKIE)
+    if presented is not None and _TOKEN.fullmatch(presented):
+        return presented
+    scope = secrets.token_urlsafe(32)
+    response.set_cookie(
+        VISITOR_CHAT_COOKIE,
+        scope,
+        max_age=SESSION_MAX_AGE_SECONDS,
+        path="/api",
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+    )
+    return scope
+
+
+def begin_session(
+    request: Request, response: Response, store: SessionStore, user_id: uuid.UUID, settings: Settings
+) -> str:
+    """Rotate the credential and conversation together for both workshop and demo logins."""
+    previous = request.cookies.get(SESSION_COOKIE)
+    if previous:
+        store.delete(previous)
+    token = store.create(user_id)
+    set_session_cookie(response, token, settings)
+    return login_conversation_scope(token)
+
+
 def set_session_cookie(response: Response, token: str, settings: Settings) -> None:
     response.set_cookie(
         SESSION_COOKIE,
@@ -152,6 +189,7 @@ def set_session_cookie(response: Response, token: str, settings: Settings) -> No
         samesite="lax",
     )
     response.delete_cookie(RULES_COOKIE, path=RULES_COOKIE_PATH)
+    response.delete_cookie(VISITOR_CHAT_COOKIE, path="/api")
 
 
 def set_rules_cookie(response: Response, owner: str, settings: Settings) -> None:
@@ -170,6 +208,7 @@ def set_rules_cookie(response: Response, owner: str, settings: Settings) -> None
 
 def clear_session_cookie(response: Response, settings: Settings) -> None:
     response.delete_cookie(RULES_COOKIE, path=RULES_COOKIE_PATH)
+    response.delete_cookie(VISITOR_CHAT_COOKIE, path="/api")
     response.delete_cookie(
         SESSION_COOKIE, path="/", httponly=True, secure=settings.cookie_secure, samesite="lax"
     )
