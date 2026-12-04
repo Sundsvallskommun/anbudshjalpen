@@ -133,6 +133,31 @@ async def test_existing_lab_sessions_end_even_before_purge(
     assert (await client.get("/api/session")).json()["user"] is None
 
 
+@pytest.mark.parametrize("route", ["notice", "ask"])
+async def test_stale_lab_sessions_contribute_counts_and_anonymous_visits_can_contribute_examples(
+    client: httpx.AsyncClient, db_session: AsyncSession, demo: Demo, route: str
+) -> None:
+    created = (await client.post("/api/lab/companies", json={"name": "Fiktivt bolag"})).json()
+    company = await db_session.get(Company, created["user"]["company"]["id"])
+    assert company is not None
+    company.expires_at = utcnow() - timedelta(minutes=1)
+    await db_session.flush()
+
+    async def ask(text: str) -> httpx.Response:
+        if route == "notice":
+            return await client.post(f"/api/notices/{demo.notice.id}/questions", json={"question": text})
+        return await client.post("/api/ask", json={"question": text, "notice_id": str(demo.notice.id)})
+
+    assert (await ask("Vilken försäkring krävs enligt underlaget för våra målare?")).status_code == 200
+    assert (await client.post("/api/session/logout")).status_code == 204
+    anonymous = "Vilka bilagor krävs enligt underlaget?"
+    assert (await ask(anonymous)).status_code == 200
+    [insight] = await list_insights(db_session, utcnow() + timedelta(days=100))
+    assert insight.question_count == 2 and insight.sample_questions == [anonymous]
+    rows = (await db_session.execute(select(QuestionLog.company_id, QuestionLog.question))).all()
+    assert set(rows) == {(None, None), (None, anonymous)}
+
+
 async def test_ordinary_persona_requires_a_fictitious_company(
     client: httpx.AsyncClient, db_session: AsyncSession, settings: Settings
 ) -> None:

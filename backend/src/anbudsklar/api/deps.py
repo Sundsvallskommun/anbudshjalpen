@@ -92,8 +92,10 @@ async def get_current_user(
 CurrentUserDep = Annotated[User | None, Depends(get_current_user)]
 
 
-def get_viewer(user: CurrentUserDep) -> Viewer:
-    return Viewer.for_user(user) if user else Viewer.anonymous()
+def get_viewer(request: Request, user: CurrentUserDep) -> Viewer:
+    if user:
+        return Viewer.for_user(user)
+    return Viewer.anonymous(unresolved_session=SESSION_COOKIE in request.cookies)
 
 
 def require_user(user: CurrentUserDep) -> User:

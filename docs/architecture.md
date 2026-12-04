@@ -166,8 +166,10 @@ publicerade.
 - Anbudsutkast sparas inte. Utkastet hanteras i minnet, skickas till motorn och slängs efter granskningen.
 - Frågor om ett underlag sparas för inköparens sammanställning, som aldrig visar vilket företag som frågade. Exempel på
   frågor visas först efter sista anbudsdag. Frågor som ställs efter sista anbudsdag sparas inte, och inte heller
-  inköparens egna provfrågor. I ett selektivt förfarande pågår anbudstiden efter sista dag för anbudsansökan, så där
-  krävs ett källbelagt fullständigt datum för sista anbudsdag i den publicerade checklistan. Fram till dess visas bara antal.
+  inköparens egna provfrågor. Om en fråga kommer från en utgången session eller företaget gallras medan motorn
+  svarar behålls bara antal och svarskategori. En besökare som ställer en fråga anonymt kan bidra med ett exempel.
+  I ett selektivt förfarande krävs ett källbelagt fullständigt datum för sista anbudsdag i den publicerade
+  checklistan. Fram till dess visas bara antal.
 - Inköps publicerade svar på leverantörernas frågor i e-Avrop sparas utan vem som frågade: insamlaren läser bara
   frågeloggen, som saknar namn, aldrig e-postloggarna bredvid den, och sparar bara besvarade frågor
   ([beslut 0013](decisions/0013-fragor-och-svar-fran-eavrop.md)). Svaren är samma offentliga uppgifter som
