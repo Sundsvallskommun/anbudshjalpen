@@ -16,7 +16,7 @@ assessment. A saved profile has its matches re-assessed at once (`rematch_quickl
 the response with a language model), so Start does not show fits for the old profile until
 the next scheduled run. A record that stops passing the prefilter is marked stale, not
 deleted, so that a dismissal and the "Ny träff" e-mail are remembered if it passes again.
-Each user gets at most one "Ny träff" per notice (`MatchNotification`).
+An acknowledged "Ny träff" is recorded per recipient and notice (`MatchNotification`).
 """
 
 from __future__ import annotations
@@ -236,7 +236,6 @@ async def count_fitting(session: AsyncSession, company_id: uuid.UUID, now: datet
             MatchRecord.dismissed.is_(False),
             MatchRecord.stale.is_(False),
             _deadline_ahead(now),
-            shown_notices(),
         )
     )
     return count or 0
@@ -293,9 +292,8 @@ async def notify_matches(
 ) -> dict[str, int]:
     """E-mail "Ny träff" once per user and notice for good matches, while the notice is still open.
 
-    Every mail is claimed and committed on its own, so a failure later in the run, or a
-    refused address, never makes anyone get the same mail twice. A failed mail is retried
-    on the next run, for that user only. `notified_at` is set once every user has it.
+    Each recipient has one transaction, from reservation to SMTP acceptance. An interrupted
+    attempt is retried independently. `notified_at` is set once all recipients are accounted for.
     """
 
     rows = await session.execute(
@@ -309,7 +307,6 @@ async def notify_matches(
             MatchRecord.dismissed.is_(False),
             MatchRecord.stale.is_(False),
             _deadline_ahead(now),
-            shown_notices(),
         )
         .order_by(MatchRecord.created_at)
     )
@@ -344,7 +341,7 @@ async def _send_match_mail(
     user: User,
     now: datetime,
 ) -> str:
-    """Claim the (user, notice) pair, then send. A failed send gives the claim back."""
+    """Hold the unique recipient reservation until SMTP accepts the message."""
 
     claim = await session.scalar(
         insert(MatchNotification)
@@ -352,7 +349,6 @@ async def _send_match_mail(
         .on_conflict_do_nothing(constraint="uq_match_notifications_user_notice")
         .returning(MatchNotification.id)
     )
-    await session.commit()
     if claim is None:
         return ALREADY_SENT
     message = match_message(
@@ -376,6 +372,7 @@ async def _send_match_mail(
         await session.execute(delete(MatchNotification).where(MatchNotification.id == claim))
         await session.commit()
         return FAILED
+    await session.commit()
     return SENT
 
 

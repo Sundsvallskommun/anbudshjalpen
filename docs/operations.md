@@ -148,6 +148,13 @@ Worker kör jobben med APScheduler, i svensk tid. Varje körning sparas i tabell
 | `purge_lab` | Varje dag 04:30 | Raderar labbföretag vars tid har gått ut, med deras användare, träffar och påminnelser ([beslut 0010](decisions/0010-labblage-egna-foretag.md)). `anbudsklar lab purge` gör samma sak direkt |
 | `notify_matches` | Var tionde minut | Mejlar nya träffar som verkar passa eller passar delvis, en gång per användare och annons, med länk till upphandlingen och till Start |
 
+Start av ett jobb samordnas i PostgreSQL mellan schemat, Drift och CLI. Om en starttransaktion avbryts blir
+jobbet tillgängligt igen. Den befintliga tvåtimmarsgränsen gäller för en registrerad körning vars process försvunnit.
+
+För en matchningsnotis bekräftar worker mottagaren i databasen när SMTP har tagit emot mejlet. Vid ett avbrott
+före överlämningen försöker nästa körning igen. Ett avbrott mellan SMTP:s kvittens och databasens commit kan
+ge ett extra mejl. Äldre registrerade utskick behåller sin status.
+
 När worker startar läser den in CPV-listan och LOU om tabellerna är tomma, och kommunens styrdokument varje gång, så
 att en ändrad fil följer med driftsättningen.
 

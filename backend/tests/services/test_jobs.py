@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from anbudsklar.ai.engine import EngineError, EngineOutputError, EngineRun
 from anbudsklar.ai.heuristic import HeuristicEngine
@@ -88,6 +88,20 @@ async def test_a_job_does_not_start_twice(db_session: AsyncSession) -> None:
     with pytest.raises(ConflictError):
         await start_run(db_session, "match_all")
     await start_run(db_session, "send_reminders")
+
+
+async def test_job_claim_is_exclusive_before_commit_and_released_on_rollback(database_url: str) -> None:
+    engine = create_async_engine(database_url)
+    try:
+        async with AsyncSession(engine) as first, AsyncSession(engine) as second:
+            await start_run(first, "match_all")
+            with pytest.raises(ConflictError):
+                await start_run(second, "match_all")
+            await start_run(second, "send_reminders")
+            await first.rollback()
+            await start_run(second, "match_all")
+    finally:
+        await engine.dispose()
 
 
 class FlakyEngine(HeuristicEngine):

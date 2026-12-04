@@ -459,8 +459,8 @@ class MatchRecord(Base):
 class MatchNotification(Base):
     """One "Ny träff" e-mail to one user about one notice.
 
-    The unique constraint is the claim: a row is inserted before the mail is sent, so
-    each user gets at most one mail per notice even when runs overlap or a run dies.
+    The unique constraint reserves the recipient during delivery. The worker commits
+    the row only after SMTP accepts the message.
     """
 
     __tablename__ = "match_notifications"
