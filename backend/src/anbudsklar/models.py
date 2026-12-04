@@ -139,7 +139,15 @@ class Document(Base):
     """
 
     __tablename__ = "documents"
-    __table_args__ = (UniqueConstraint("notice_id", "sha256", name="uq_documents_notice_sha256"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "notice_id",
+            "source_filename",
+            "sha256",
+            name="uq_documents_source_content",
+            postgresql_nulls_not_distinct=True,
+        ),
+    )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     notice_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("notices.id", ondelete="CASCADE"))
@@ -157,6 +165,9 @@ class Document(Base):
     interpret_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     interpret_error: Mapped[str | None] = mapped_column(Text)
     interpret_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # e-Avrop owns these file names. Uploads keep their existing content-level deduplication.
+    source_filename: Mapped[str | None] = mapped_column(Text)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Set when the source published a newer file under the same name: the row and its pages stay,
     # so source links into old checklists keep working, but only current documents reach the
     # engines, the search, MCP and the document list.

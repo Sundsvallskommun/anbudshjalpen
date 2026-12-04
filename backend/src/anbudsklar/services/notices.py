@@ -338,6 +338,7 @@ def _document_reading(
         extraction_version=document.extraction_version,
         is_main=document.auto_interpret,
         superseded_by=document.superseded_by,
+        withdrawn_at=document.withdrawn_at,
         superseded_at=stored_at.get(document.superseded_by) if document.superseded_by else None,
     )
 

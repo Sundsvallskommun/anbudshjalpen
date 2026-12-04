@@ -230,6 +230,7 @@ class DocumentReading(ApiModel):
     is_main: bool  # the document the worker interprets to a checklist on its own
     superseded_by: uuid.UUID | None  # the newer file that took over, when the source replaced it
     superseded_at: datetime | None  # when that newer file was stored
+    withdrawn_at: datetime | None  # when the source stopped listing the file
 
 
 class ReadingReport(ApiModel):

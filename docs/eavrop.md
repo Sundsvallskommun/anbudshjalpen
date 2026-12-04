@@ -89,6 +89,10 @@ upphandlingssidan, i MCP-verktyget `hamta_upphandling` och i förteckningen mode
 samma namn blir den ett nytt dokument, och det gamla märks ersatt (`superseded_by`): bara aktuella dokument når
 motorerna, sökningen, MCP och dokumentlistan, men raden finns kvar så att äldre checklistors källänkar fungerar.
 
+När en fullständig fillista eller arkivförteckning slutar ange en bilaga tas den bort ur aktuellt underlag.
+Äldre källhänvisningar fungerar fortfarande. Om en tidigare filversion återkommer blir den aktuell igen.
+En ofullständig fillista eller en misslyckad arkivhämtning får inte dra tillbaka dokument.
+
 **Huvuddokumentet** är det tolkningen startar från; tolkningen läser alla dokument
 ([beslut 0020](decisions/0020-checklistan-lases-ur-alla-dokument.md)), så valet avgör bara ordningen. Det väljs på
 filnamnet, i den här ordningen:

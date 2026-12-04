@@ -26,6 +26,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.config import Settings
+from anbudsklar.documents.store import current_documents, load_paged_document, store_document
 from anbudsklar.ingest.common import IngestError
 from anbudsklar.ingest.eavrop import (
     PublicDocument,
@@ -39,6 +40,7 @@ from anbudsklar.ingest.eavrop import (
 from anbudsklar.ingest.notices import STOCKHOLM, NoticeValues, eavrop_procurement_id, notices_by_external_id
 from anbudsklar.ingest.ted import TedRecord, upsert_ted_notices
 from anbudsklar.models import Document, DocumentPage, Notice, PublishedAnswer
+from anbudsklar.search.queries import search_document
 
 API = "https://www.e-avrop.com/api"
 CLIENT_ID = 4242
@@ -913,6 +915,14 @@ async def test_a_republished_file_supersedes_the_stored_one(
         == 4
     )
 
+    # Restoring the original bytes reuses its stable source id without leaving a cycle.
+    routes[13].mock(return_value=httpx.Response(200, content="Anbud ska lämnas på svenska.".encode()))
+    await ingest_eavrop(db_session, client, api_settings, now=NOW, refetch=True, request_interval=0)
+    active = [doc for doc in await current_documents(db_session, notice.id) if doc.filename == old.filename]
+    assert [doc.id for doc in active] == [old.id]
+    assert old.superseded_by is None and new.superseded_by == old.id
+    assert (await load_paged_document(db_session, active[0].id)).pages == ["Anbud ska lämnas på svenska."]
+
 
 def _archive(members: dict[str, bytes]) -> bytes:
     import zipfile
@@ -968,3 +978,70 @@ async def test_an_archives_readable_files_become_documents_and_the_rest_is_said(
         },
         {"filename": "Trasigt.zip", "reason": "Arkivet kunde inte packas upp. Det kan vara skadat"},
     ]
+
+
+async def test_removed_source_files_leave_active_material_but_old_citations_still_open(
+    respx_mock: respx.MockRouter, client: httpx.AsyncClient, api_settings: Settings, db_session: AsyncSession
+) -> None:
+    project = _project()
+    request = project["RequestForTender"]
+    main = _document(13, "Administrativa föreskrifter fiktiv.txt")
+    attachment = _document(12, "Kravspecifikation fiktiv.txt")
+    archive = _document(21, "Bilagor.zip")
+    request["Documents"] = [main, attachment, archive]
+    respx_mock.get(LIST_URL).mock(return_value=httpx.Response(200, json=[_list_item(900100)]))
+    detail = respx_mock.get(f"{API}/v1/procurements/900100")
+    detail.mock(return_value=httpx.Response(200, json=project))
+    downloads = _mock_documents(respx_mock)
+    zipped = respx_mock.get(f"{API}/v1/announcement-documents/21")
+    zipped.mock(
+        return_value=httpx.Response(200, content=_archive({"A.txt": b"Ritningsmontage", "B.txt": b"Prisdel"}))
+    )
+
+    await ingest_eavrop(db_session, client, api_settings, now=NOW, request_interval=0)
+    notice = (await notices_by_external_id(db_session, "eavrop", ["900001"]))["900001"]
+    original = {doc.filename: doc for doc in await current_documents(db_session, notice.id)}
+    uploaded = await store_document(
+        db_session, notice_id=notice.id, filename="Egen.txt", data=b"Manuell fil", mimetype="text/plain"
+    )
+    assert await search_document(db_session, notice.id, "Ritningsmontage")
+
+    # A missing list is not proof of withdrawal.
+    del request["Documents"]
+    detail.mock(return_value=httpx.Response(200, json=project))
+    await ingest_eavrop(db_session, client, api_settings, now=NOW, refetch=True, request_interval=0)
+    assert len(await current_documents(db_session, notice.id)) == 5
+
+    request["Documents"] = [main, archive]
+    request["UpdatedDate"] = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    detail.mock(return_value=httpx.Response(200, json=project))
+    zipped.mock(return_value=httpx.Response(503))
+    await ingest_eavrop(db_session, client, api_settings, now=NOW, request_interval=0)
+    remaining = set(doc.filename for doc in await current_documents(db_session, notice.id))
+    assert attachment["Filename"] not in remaining
+    assert {"Bilagor.zip › A.txt", "Bilagor.zip › B.txt", uploaded.filename} <= remaining
+
+    zipped.mock(return_value=httpx.Response(200, content=_archive({"B.txt": b"Prisdel"})))
+    await ingest_eavrop(db_session, client, api_settings, now=NOW, request_interval=0)
+    assert {doc.filename for doc in await current_documents(db_session, notice.id)} == {
+        main["Filename"],
+        "Bilagor.zip › B.txt",
+        uploaded.filename,
+    }
+    assert not await search_document(db_session, notice.id, "Ritningsmontage")
+    assert (await load_paged_document(db_session, original["Bilagor.zip › A.txt"].id)).pages == [
+        "Ritningsmontage"
+    ]
+
+    # A restored attachment and another name with identical bytes remain separate source references.
+    renamed = _document(22, "Annan bilaga.txt")
+    request["Documents"] += [attachment, renamed]
+    detail.mock(return_value=httpx.Response(200, json=project))
+    respx_mock.get(renamed["Url"]).mock(
+        return_value=httpx.Response(200, content=downloads[12].calls.last.response.content)
+    )
+    await ingest_eavrop(db_session, client, api_settings, now=NOW, refetch=True, request_interval=0)
+    restored = {doc.filename: doc for doc in await current_documents(db_session, notice.id)}
+    assert restored[attachment["Filename"]].id == original[attachment["Filename"]].id
+    assert restored[renamed["Filename"]].sha256 == restored[attachment["Filename"]].sha256
+    assert restored[renamed["Filename"]].id != restored[attachment["Filename"]].id

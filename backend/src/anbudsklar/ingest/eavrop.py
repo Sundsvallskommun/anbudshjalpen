@@ -49,7 +49,7 @@ from anbudsklar.documents.archives import (
     unread_summary,
 )
 from anbudsklar.documents.extract import SUPPORTED_SUFFIXES, DocumentError
-from anbudsklar.documents.store import safe_filename, store_document, supersede
+from anbudsklar.documents.store import is_current, safe_filename, store_document, supersede
 from anbudsklar.ingest.common import IngestError, IngestStats
 from anbudsklar.ingest.eavrop_qa import (
     MAX_LOG_BYTES,
@@ -152,6 +152,7 @@ class PublicProcurement:
     deadline: datetime | None
     question_deadline: datetime | None
     documents: tuple[PublicDocument, ...]
+    documents_complete: bool
 
 
 # --- Reading a project ------------------------------------------------------------------
@@ -208,7 +209,10 @@ def _public_request(detail: Mapping[str, Any]) -> tuple[Stage, Mapping[str, Any]
 
 def _public_documents(request: Mapping[str, Any], api_url: str) -> tuple[PublicDocument, ...]:
     documents = []
-    for item in request.get("Documents") or []:
+    records = request.get("Documents")
+    if not isinstance(records, list):
+        return ()
+    for item in records:
         if not isinstance(item, Mapping):
             continue
         filename, url = _text(item.get("Filename")), _text(item.get("Url"))
@@ -241,6 +245,8 @@ def public_procurement(detail: Mapping[str, Any], api_url: str) -> PublicProcure
         if stage == "application"
         else ("LastBid", "LastQuestion")
     )
+    documents = _public_documents(request, api_url)
+    listed = request.get("Documents")
     return PublicProcurement(
         procurement_id=str(procurement_id),
         title=title,
@@ -260,7 +266,8 @@ def public_procurement(detail: Mapping[str, Any], api_url: str) -> PublicProcure
         request_updated=parse_moment(request.get("UpdatedDate")),
         deadline=parse_deadline(time_table.get(deadline_key)),
         question_deadline=parse_deadline(time_table.get(question_key)),
-        documents=_public_documents(request, api_url),
+        documents=documents,
+        documents_complete=isinstance(listed, list) and len(documents) == len(listed),
     )
 
 
@@ -485,14 +492,20 @@ def _needs_download(
     stands in for them. A file with unchanged content is not stored again (same sha256).
     """
 
-    if stored is None:
+    if stored is None or stored.superseded_by is not None or stored.withdrawn_at is not None:
         return True
     changed = document.updated or request_updated
     return changed is not None and changed > stored.created_at
 
 
 async def _sync_documents(
-    session: AsyncSession, api: _Api, notice: Notice, procurement: PublicProcurement, stats: EavropStats
+    session: AsyncSession,
+    api: _Api,
+    notice: Notice,
+    procurement: PublicProcurement,
+    stats: EavropStats,
+    *,
+    fetch_files: bool,
 ) -> None:
     """Fetch the announcement's files the extraction reads, and name the ones it does not.
 
@@ -502,29 +515,47 @@ async def _sync_documents(
     here, with the reason, which the pages and the engines show.
     """
 
+    # Replacements and withdrawals from concurrent imports must see one file set at a time.
+    await session.scalar(select(Notice.id).where(Notice.id == notice.id).with_for_update())
     existing = await session.scalars(
         select(Document)
-        .where(Document.notice_id == notice.id)
-        .order_by(Document.superseded_by.is_(None).desc(), Document.created_at.desc())
+        .where(Document.notice_id == notice.id, Document.source_filename.is_not(None))
+        .order_by(is_current().desc(), Document.created_at.desc(), Document.id)
     )
     by_name: dict[str, Document] = {}  # the current version of each file name
     for document in existing:
-        by_name.setdefault(document.filename, document)
+        if document.source_filename is not None:
+            by_name.setdefault(document.source_filename, document)
+    retained: set[str] = set()
+    retry = not procurement.documents_complete
     main = main_document(procurement.documents)
     unread: list[dict[str, str]] = []
     # The main document first, so that it is the notice's first document (questions use it).
     ordered = sorted(procurement.documents, key=lambda document: document.filename != main)
     for document in ordered:
         suffix = _suffix(document.filename)
-        if suffix == ARCHIVE_SUFFIX:
-            await _sync_archive(session, api, notice, document, procurement, by_name, unread, stats)
+        if not fetch_files:
+            # Closed notices keep their old source links. Only the top-level list is known now.
+            retained.add(document.filename)
+            if suffix == ARCHIVE_SUFFIX:
+                retained.update(_archive_documents(by_name, document.filename))
             continue
+        if suffix == ARCHIVE_SUFFIX:
+            names, failed_read = await _sync_archive(
+                session, api, notice, document, procurement, by_name, unread, stats
+            )
+            retained.update(names)
+            retry |= failed_read
+            continue
+        retained.add(document.filename)
         if suffix not in SUPPORTED_SUFFIXES:
             unread.append(_unread(document, UNSUPPORTED_FORMAT.format(suffix=suffix or "?")))
             stats.documents_skipped += 1
             continue
-        stored = by_name.get(safe_filename(document.filename))
-        if not _needs_download(document, stored, procurement.request_updated):
+        stored = by_name.get(document.filename)
+        if stored is not None and not _needs_download(document, stored, procurement.request_updated):
+            if document.filename == main:
+                stored.auto_interpret = True
             continue
         try:
             data, content_type = await api.download(document.url)
@@ -532,6 +563,7 @@ async def _sync_documents(
                 session,
                 notice_id=notice.id,
                 filename=document.filename,
+                source_filename=document.filename,
                 mimetype=content_type,
                 data=data,
                 auto_interpret=document.filename == main,
@@ -541,11 +573,18 @@ async def _sync_documents(
             unread.append(_unread(document, str(error)))
             stats.documents_skipped += 1
             continue
-        if stored is not None and stored.id != current.id:
+        if stored is not None:
             supersede(stored, current)
-            by_name[safe_filename(document.filename)] = current
+        by_name[document.filename] = current
         stats.documents_stored += 1
-    if (notice.unread_files or []) != unread:
+    if procurement.documents_complete:
+        withdrawn_at = datetime.now(UTC)
+        for name, previous in by_name.items():
+            if name not in retained and previous.superseded_by is None and previous.withdrawn_at is None:
+                previous.withdrawn_at = withdrawn_at
+    if retry:
+        notice.raw = notice.raw | {"documents_need_retry": True}
+    if fetch_files and (notice.unread_files or []) != unread:
         notice.unread_files = unread
 
 
@@ -553,9 +592,13 @@ def _unread(document: PublicDocument, reason: str) -> dict[str, str]:
     return {"filename": safe_filename(document.filename), "reason": reason.rstrip(".")}
 
 
-def _archive_documents(by_name: Mapping[str, Document], archive: str) -> list[Document]:
+def _archive_documents(by_name: Mapping[str, Document], archive: str) -> dict[str, Document]:
     prefix = member_prefix(archive)
-    return [document for name, document in by_name.items() if name.startswith(prefix)]
+    return {
+        name: doc
+        for name, doc in by_name.items()
+        if name.startswith(prefix) and doc.withdrawn_at is None and doc.superseded_by is None
+    }
 
 
 async def _sync_archive(
@@ -567,7 +610,7 @@ async def _sync_archive(
     by_name: dict[str, Document],
     unread: list[dict[str, str]],
     stats: EavropStats,
-) -> None:
+) -> tuple[set[str], bool]:
     """Fetch an archive and store its readable members as documents of their own.
 
     Each member is named after the archive ("11.4 Ritningar.zip › plan.pdf"), never
@@ -575,11 +618,14 @@ async def _sync_archive(
     archive holds that cannot be read is said in one line on the notice.
     """
 
-    archive = safe_filename(document.filename)
+    archive = document.filename
     stored = _archive_documents(by_name, archive)
-    newest = max(stored, key=lambda item: item.created_at) if stored else None
+    newest = max(stored.values(), key=lambda item: item.created_at) if stored else None
     if not _needs_download(document, newest, procurement.request_updated):
-        return
+        unread.extend(
+            item for item in (notice.unread_files or []) if item.get("filename") == safe_filename(archive)
+        )
+        return set(stored), False
     try:
         data, _ = await api.download(document.url)
         members = list_members(data)
@@ -587,17 +633,20 @@ async def _sync_archive(
         log.warning("e-Avrop archive %r for %s skipped: %s", document.filename, notice.id, error)
         unread.append(_unread(document, str(error)))
         stats.documents_skipped += 1
-        return
+        return set(stored), isinstance(error, IngestError)
+    names: set[str] = set()
     failed = 0
     for member in members:
         if not member.readable:
             continue
         name = member.document_name(archive)
+        names.add(name)
         try:
             current = await store_document(
                 session,
                 notice_id=notice.id,
                 filename=name,
+                source_filename=name,
                 mimetype="application/octet-stream",  # resolved from the member's name and bytes
                 data=read_member(data, member),
                 auto_interpret=False,
@@ -607,7 +656,7 @@ async def _sync_archive(
             failed += 1
             continue
         earlier = by_name.get(name)
-        if earlier is not None and earlier.id != current.id:
+        if earlier is not None:
             supersede(earlier, current)
         by_name[name] = current
         stats.documents_stored += 1
@@ -615,6 +664,7 @@ async def _sync_archive(
     if summary:
         unread.append(_unread(document, summary))
     stats.documents_skipped += sum(1 for member in members if not member.readable) + failed
+    return names, False
 
 
 async def _sync_answers(
@@ -767,9 +817,14 @@ async def ingest_eavrop(
             continue
         list_updated = _text(item.get("UpdatedDate"))
         known = by_list_url.get(url)
-        if not refetch and (
-            (known is not None and known.raw.get("list_updated") == list_updated)
-            or _unchanged_since(list_updated, changed_since)
+        retry_documents = known is not None and bool(known.raw.get("documents_need_retry"))
+        if (
+            not refetch
+            and not retry_documents
+            and (
+                (known is not None and known.raw.get("list_updated") == list_updated)
+                or _unchanged_since(list_updated, changed_since)
+            )
         ):
             stats.record("unchanged")  # nothing changed in e-Avrop since the last run
             continue
@@ -787,8 +842,9 @@ async def ingest_eavrop(
         notice = await _store_procurement(
             session, procurement, settings, now, url, list_updated, twins, by_procurement, stats
         )
-        if _status(procurement, now) == "open":
-            await _sync_documents(session, api, notice, procurement, stats)
+        is_open = _status(procurement, now) == "open"
+        await _sync_documents(session, api, notice, procurement, stats, fetch_files=is_open)
+        if is_open:
             await _sync_answers(session, api, notice, detail, stats)
             synced_answers.add(procurement.procurement_id)
     await _refresh_open_answers(session, api, settings, synced_answers, stats)
