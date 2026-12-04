@@ -5,17 +5,35 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.contracts import Checklist
-from anbudsklar.models import ChecklistRecord
+from anbudsklar.documents.store import is_current
+from anbudsklar.models import ChecklistRecord, Document, DocumentPage
 
 PUBLISHED = "published"
 
 
 def checklist_payload(record: ChecklistRecord) -> Checklist:
     return Checklist.model_validate(record.payload)
+
+
+async def current_citation_pages(
+    session: AsyncSession, notice_id: uuid.UUID, references: Sequence[tuple[uuid.UUID, int]]
+) -> dict[tuple[uuid.UUID, int], str]:
+    """The cited pages that still belong to the notice's current procurement documents."""
+
+    rows = await session.execute(
+        select(DocumentPage.document_id, DocumentPage.page_no, DocumentPage.text)
+        .join(Document, Document.id == DocumentPage.document_id)
+        .where(
+            Document.notice_id == notice_id,
+            is_current(),
+            tuple_(DocumentPage.document_id, DocumentPage.page_no).in_(references),
+        )
+    )
+    return {(document_id, page): text for document_id, page, text in rows}
 
 
 async def published_checklist(session: AsyncSession, notice_id: uuid.UUID) -> ChecklistRecord | None:

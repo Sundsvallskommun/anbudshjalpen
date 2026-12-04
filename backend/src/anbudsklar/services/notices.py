@@ -320,6 +320,10 @@ def _document_reading(
     document: Document, source: str, characters: int, stored_at: dict[uuid.UUID, datetime]
 ) -> DocumentReading:
     origin, archive = document_origin(document, source)
+    superseded_at = stored_at.get(document.superseded_by) if document.superseded_by else None
+    if superseded_at is not None and superseded_at < document.created_at:
+        # A restored version keeps its first storage date. Its return date is unknown.
+        superseded_at = None
     return DocumentReading(
         id=document.id,
         filename=document.filename,
@@ -336,7 +340,7 @@ def _document_reading(
         is_main=document.auto_interpret,
         superseded_by=document.superseded_by,
         withdrawn_at=document.withdrawn_at,
-        superseded_at=stored_at.get(document.superseded_by) if document.superseded_by else None,
+        superseded_at=superseded_at,
     )
 
 

@@ -10,11 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.ai.engine import AiEngine, QuestionTurn
 from anbudsklar.api.schemas import AnswerView, QuestionRequest, QuestionTurnIn, ReadSummary
-from anbudsklar.contracts import Checklist, Task
+from anbudsklar.contracts import Task
 from anbudsklar.documents.bundle import PageRef, build_document_set
 from anbudsklar.documents.citations import verify_answer
 from anbudsklar.documents.store import current_documents, current_version, load_paged_documents
-from anbudsklar.models import Document, Notice, QuestionLog
+from anbudsklar.models import ChecklistRecord, Document, Notice, QuestionLog
 from anbudsklar.search.checklists import checklist_payload
 from anbudsklar.search.queries import search_document
 from anbudsklar.services.access import Viewer
@@ -89,7 +89,7 @@ async def ask_question(
     tools += engine_tools(run)
 
     payload = checklist_payload(checklist) if checklist else None
-    if not viewer.is_buyer and _tender_period_running(notice, payload, utcnow()):
+    if not viewer.is_buyer and await _tender_period_running(session, notice, checklist, utcnow()):
         session.add(
             QuestionLog(
                 notice_id=notice.id,
@@ -130,6 +130,8 @@ def bounded_history(turns: Sequence[QuestionTurnIn]) -> list[QuestionTurn]:
     return kept[::-1]
 
 
-def _tender_period_running(notice: Notice, checklist: Checklist | None, now: datetime) -> bool:
-    deadline = tender_deadline(notice, checklist)
+async def _tender_period_running(
+    session: AsyncSession, notice: Notice, checklist: ChecklistRecord | None, now: datetime
+) -> bool:
+    deadline = await tender_deadline(session, notice, checklist)
     return deadline is None or deadline > now
