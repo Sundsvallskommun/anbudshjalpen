@@ -8,6 +8,8 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.api.schemas import SupplierSearch
+from anbudsklar.models import Company
+from anbudsklar.services.lab import create_lab_company
 from anbudsklar.services.suppliers import (
     cpv_match_kind,
     find_suppliers,
@@ -105,15 +107,19 @@ async def test_find_suppliers_orders_by_closeness_and_shows_only_what_matching_r
 
 async def test_find_suppliers_leaves_out_a_lab_company_past_its_retention(db_session: AsyncSession) -> None:
     now = datetime.now(UTC)
-    live = await add_company(db_session, name="Labb Måleri", cpv_codes=["45442100"])
-    live.is_lab = True
-    live.expires_at = now + timedelta(days=1)
-    expired = await add_company(db_session, name="Gammalt labbföretag", cpv_codes=["45442100"])
-    expired.is_lab = True
-    expired.expires_at = now - timedelta(minutes=1)
+    live = await create_lab_company(db_session, "Labb Måleri", now=now - timedelta(hours=1), retention_days=1)
+    older = await create_lab_company(
+        db_session, "Gammalt labbföretag", now=now - timedelta(days=1, minutes=1), retention_days=1
+    )
+    for participant in (live, older):
+        company = await db_session.get_one(Company, participant.company_id)
+        company.cpv_codes = ["45442100"]
     await db_session.flush()
 
-    found = await find_suppliers(db_session, SupplierSearch(cpv_codes=["45442100"]), now)
+    search = SupplierSearch(cpv_codes=["45442100"])
+    before_expiry = await find_suppliers(db_session, search, now - timedelta(minutes=2))
+    assert {item.company_id for item in before_expiry} == {live.company_id, older.company_id}
+    found = await find_suppliers(db_session, search, now)
     assert [item.name for item in found] == ["Labb Måleri"]
     assert found[0].is_lab is True
 

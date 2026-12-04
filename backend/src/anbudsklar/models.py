@@ -16,6 +16,7 @@ from typing import Any, ClassVar
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Computed,
     Date,
     DateTime,
@@ -406,9 +407,17 @@ class CpvCode(Base):
 
 
 class Company(Base):
-    """A company profile. In the PoC all companies are fictitious demo companies."""
+    """A fictitious company or a workshop participant's limited profile (decision 0010)."""
 
     __tablename__ = "companies"
+    __table_args__ = (
+        CheckConstraint(
+            "NOT is_lab OR (org_number IS NULL AND cardinality(municipalities) = 0 AND employees IS NULL "
+            "AND annual_turnover_sek IS NULL AND cardinality(certifications) = 0 AND insurance IS NULL "
+            "AND public_references IS NULL)",
+            name="ck_lab_profile_fields",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     org_number: Mapped[str | None] = mapped_column(String(16), unique=True)
@@ -499,7 +508,7 @@ class QuestionLog(Base):
     id: Mapped[uuid.UUID] = _uuid_pk()
     notice_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("notices.id", ondelete="CASCADE"))
     company_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("companies.id", ondelete="SET NULL"))
-    question: Mapped[str] = mapped_column(Text)
+    question: Mapped[str | None] = mapped_column(Text)  # NULL after the lab participant’s text is purged
     found_in_document: Mapped[bool | None] = mapped_column(Boolean)
     suggested_formal_question: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = _created_at()

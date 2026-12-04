@@ -145,7 +145,7 @@ Worker kör jobben med APScheduler, i svensk tid. Varje körning sparas i tabell
 | `reextract_outdated` | Var tionde minut | Läser om sparade underlag vars sidor ett äldre textuttag gjorde (`EXTRACTION_VERSION` i `documents/extract.py`), tjugo per körning, från originalfilen i `DOCUMENTS_DIR`. Version 3 tar bort e-Avrops sidfot och märker exporterna. En fil som inte längre går att läsa behåller sina sidor och räknas som `reextract_failed`. Ändrad text gör att `interpret_pending` tolkar upphandlingen om. `anbudsklar reextract` kör det direkt |
 | `match_all` | Var 30:e minut | Bedömer annonser mot företagens profiler. En bedömning görs om när annonsen, profilen eller den publicerade checklistan har ändrats, eller när bedömningsversionen (`ASSESSMENT_VERSION` i `services/matching.py`) har bytts. När ett företag sparar sin profil bedömer appen just det företagets träffar direkt, se [AI-uppgifterna](ai-tasks.md#bedöma-matchning-bedom_matchning) |
 | `send_reminders` | Varje minut | Skickar påminnelser som är på tur, med länk till upphandlingen och till sidan Påminnelser |
-| `purge_lab` | Varje dag 04:30 | Raderar labbföretag vars tid har gått ut, med deras användare, träffar och påminnelser ([beslut 0010](decisions/0010-labblage-egna-foretag.md)). `anbudsklar lab purge` gör samma sak direkt |
+| `purge_lab` | Varje dag 04:30 | Raderar labbföretag vars tid har gått ut, med deras användare, träffar, påminnelser och fria frågetexter. Antal och svarskategorier finns kvar i inköps statistik ([beslut 0010](decisions/0010-labblage-egna-foretag.md)). `anbudsklar lab purge` gör samma sak direkt |
 | `notify_matches` | Var tionde minut | Mejlar nya träffar som verkar passa eller passar delvis, en gång per användare och annons, med länk till upphandlingen och till Start |
 
 Start av ett jobb samordnas i PostgreSQL mellan schemat, Drift och CLI. Om en starttransaktion avbryts blir
@@ -176,6 +176,14 @@ ur statistiken och knappen "Kör nu: <jobb>" (`GET /api/admin/jobs` ger den sena
 körning pågår hämtas listan om var tredje sekund. Ett fel visas med appens egen text på svenska när det kommer från
 insamlingen, AI-motorn eller appens regler. Andra fel, till exempel från databasen, visas som "Tekniskt fel (<typ>).
 Detaljerna finns i loggen.", så att ingen SQL eller intern text hamnar i vyn.
+
+
+Vid uppgradering till databasmigreringen `d6f4a8c219b7` rensas tidigare extra profilfält för labbföretag.
+Äldre matchtexter kan citera sådana fält. De rensas och matchningen kan göra en ny bedömning, med tidigare avfärdanden
+och utskicksstatus bevarade. Äldre frågetexter utan företagskoppling rensas också. De kan komma från gallrade
+labbföretag eller från anonyma besökare, och loggen kan inte skilja dessa åt. Det innebär att även äldre anonyma exempel
+försvinner. Statistik och frågor från kvarvarande företag bevaras. En nedgradering återställer databasschemat.
+Gallrade frågetexter, profilfält och matchtexter kan inte återskapas av nedgraderingen.
 
 ## AI-användning
 

@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { CompanyUpdate, CompanyView, CpvSuggestionView, MatchView, ProfileSaved } from "../api/types";
-import { companyUser, matchView } from "../test/fixtures";
+import { companyUser, labUser, matchView } from "../test/fixtures";
 import { baseRoutes, mockApi, renderApp, type MockRoute } from "../test/render";
 import { profileView } from "./profile/profileTestData";
 
@@ -46,6 +46,15 @@ function routes(profile: CompanyView = profileView, extra: MockRoute[] = []): Mo
 }
 
 describe("ProfilePage", () => {
+  it("offers a workshop participant only the description and CPV codes", async () => {
+    mockApi([...baseRoutes(labUser), ...routes({ ...profileView, org_number: null, is_fictitious: false })]);
+    renderApp("/profil");
+    expect(await screen.findByText("Det här är ditt testföretag")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Beskriv företaget" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Vad ni gör (CPV-koder)" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Om företaget" })).not.toBeInTheDocument();
+  });
+
   it("shows the profile in plain words, with what it decides and the codes named first", async () => {
     mockApi(routes());
     renderApp("/profil");

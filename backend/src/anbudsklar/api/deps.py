@@ -15,7 +15,9 @@ from anbudsklar.db import get_session
 from anbudsklar.models import User
 from anbudsklar.services.access import ROLE_BUYER, ROLE_COMPANY, Viewer
 from anbudsklar.services.background import MatchRefresher, SessionFactory
+from anbudsklar.services.dates import utcnow
 from anbudsklar.services.jobs import JobContext
+from anbudsklar.services.lab import session_user
 
 BUYER_DISABLED_MESSAGE = "Inköparens demovy är avstängd i den här miljön."
 
@@ -74,17 +76,26 @@ MatchRefresherDep = Annotated[MatchRefresher, Depends(get_match_refresher)]
 BuyerEnabledDep = Annotated[bool, Depends(buyer_enabled)]
 
 
-async def get_current_user(request: Request, session: SessionDep, store: SessionStoreDep) -> User | None:
+async def get_current_user(
+    request: Request, session: SessionDep, store: SessionStoreDep, settings: SettingsDep
+) -> User | None:
     token = request.cookies.get(SESSION_COOKIE)
     user_id = store.user_id(token) if token else None
-    return await session.get(User, user_id) if user_id else None
+    if not token or user_id is None:
+        return None
+    user = await session_user(session, user_id, settings, now=utcnow())
+    if user is None:
+        store.delete(token)
+    return user
 
 
 CurrentUserDep = Annotated[User | None, Depends(get_current_user)]
 
 
-def get_viewer(user: CurrentUserDep) -> Viewer:
-    return Viewer.for_user(user) if user else Viewer.anonymous()
+def get_viewer(request: Request, user: CurrentUserDep) -> Viewer:
+    if user:
+        return Viewer.for_user(user)
+    return Viewer.anonymous(unresolved_session=SESSION_COOKIE in request.cookies)
 
 
 def require_user(user: CurrentUserDep) -> User:

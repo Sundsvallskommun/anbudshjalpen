@@ -13,12 +13,12 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.api.schemas import LabCompanyRef, LabInfo
 from anbudsklar.config import Settings
-from anbudsklar.models import Company, User
+from anbudsklar.models import Company, QuestionLog, User
 from anbudsklar.services.access import ROLE_COMPANY
 
 # The placeholder user every lab company gets: no real name, no reachable address.
@@ -77,6 +77,19 @@ async def lab_user(session: AsyncSession, company_id: uuid.UUID, *, now: datetim
     )
 
 
+async def session_user(
+    session: AsyncSession, user_id: uuid.UUID, settings: Settings, *, now: datetime
+) -> User | None:
+    """A workshop identity stops working at expiry or when its door closes, even before the next purge."""
+
+    eligible = Company.is_lab.is_not(True)  # includes the buyer, who has no company
+    if lab_enabled(settings):
+        eligible = or_(eligible, Company.expires_at > now)
+    return await session.scalar(
+        select(User).outerjoin(Company, User.company_id == Company.id).where(User.id == user_id, eligible)
+    )
+
+
 def lab_info(company: Company) -> LabInfo | None:
     if not company.is_lab or company.expires_at is None:
         return None
@@ -86,9 +99,15 @@ def lab_info(company: Company) -> LabInfo | None:
 async def purge_expired(session: AsyncSession, now: datetime) -> int:
     """Delete lab companies past `expires_at`, with their users, matches and reminders."""
 
-    ids = list(await session.scalars(select(Company.id).where(Company.is_lab, Company.expires_at <= now)))
+    # A question that is being logged finishes before this lock, or sees that its owner is gone.
+    ids = list(
+        await session.scalars(
+            select(Company.id).where(Company.is_lab, Company.expires_at <= now).with_for_update()
+        )
+    )
     if not ids:
         return 0
+    await session.execute(update(QuestionLog).where(QuestionLog.company_id.in_(ids)).values(question=None))
     await session.execute(delete(User).where(User.company_id.in_(ids)))  # reminders cascade
     await session.execute(delete(Company).where(Company.id.in_(ids)))  # matches cascade
     return len(ids)

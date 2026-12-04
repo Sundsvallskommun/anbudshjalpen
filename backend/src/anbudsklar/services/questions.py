@@ -6,6 +6,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime
 
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.ai.engine import AiEngine, QuestionTurn
@@ -14,7 +15,7 @@ from anbudsklar.contracts import Task
 from anbudsklar.documents.bundle import PageRef, build_document_set
 from anbudsklar.documents.citations import verify_answer
 from anbudsklar.documents.store import current_documents, current_version, load_paged_documents
-from anbudsklar.models import ChecklistRecord, Document, Notice, QuestionLog
+from anbudsklar.models import Company, Document, QuestionLog
 from anbudsklar.search.checklists import checklist_payload
 from anbudsklar.search.queries import search_document
 from anbudsklar.services.access import Viewer
@@ -89,12 +90,15 @@ async def ask_question(
     tools += engine_tools(run)
 
     payload = checklist_payload(checklist) if checklist else None
-    if not viewer.is_buyer and await _tender_period_running(session, notice, checklist, utcnow()):
+    deadline = await tender_deadline(session, notice, checklist)
+    now = utcnow()
+    if not viewer.is_buyer and (deadline is None or deadline > now):
+        owner, sample = await _question_sample(session, viewer, request.question, now)
         session.add(
             QuestionLog(
                 notice_id=notice.id,
-                company_id=viewer.company_id,
-                question=request.question,
+                company_id=owner,
+                question=sample,
                 found_in_document=verified.found_in_document,
                 suggested_formal_question=verified.suggest_formal_question,
             )
@@ -130,8 +134,17 @@ def bounded_history(turns: Sequence[QuestionTurnIn]) -> list[QuestionTurn]:
     return kept[::-1]
 
 
-async def _tender_period_running(
-    session: AsyncSession, notice: Notice, checklist: ChecklistRecord | None, now: datetime
-) -> bool:
-    deadline = await tender_deadline(session, notice, checklist)
-    return deadline is None or deadline > now
+async def _question_sample(
+    session: AsyncSession, viewer: Viewer, question: str, now: datetime
+) -> tuple[uuid.UUID | None, str | None]:
+    """Retain only counters if a previous login or a slow answer can no longer be tied to its owner."""
+    if viewer.unresolved_session:
+        return None, None
+    if viewer.company_id is None:
+        return None, question  # genuinely anonymous when the request arrived
+    owner = await session.scalar(
+        select(Company.id)
+        .where(Company.id == viewer.company_id, or_(~Company.is_lab, Company.expires_at > now))
+        .with_for_update(read=True, key_share=True)
+    )
+    return owner, question if owner is not None else None
