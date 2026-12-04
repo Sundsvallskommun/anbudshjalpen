@@ -60,6 +60,11 @@ async def test_a_participant_creates_a_company_and_is_signed_in(
     assert company is not None and company.is_lab and not company.is_fictitious and company.org_number is None
     profile = await client.get("/api/profile")
     assert profile.status_code == 200 and profile.json()["description"] == ""
+    scope = body["conversation_scope"]
+    assert scope and (await client.get("/api/session")).json()["conversation_scope"] == scope
+    continued = (await client.post("/api/lab/sessions", json={"company_id": str(company.id)})).json()
+    assert continued["user"]["id"] == user["id"] and continued["conversation_scope"] != scope
+
     # The demo personas are untouched, and the company is now on the login page.
     assert [persona["key"] for persona in body["personas"]] == ["foretagare", "inkopare"]
     assert [item["name"] for item in body["lab_companies"]] == ["Fiktiv Måleri AB"]
@@ -126,6 +131,31 @@ async def test_existing_lab_sessions_end_even_before_purge(
         settings.lab_enabled = False
     assert (await client.get("/api/profile")).status_code == 401
     assert (await client.get("/api/session")).json()["user"] is None
+
+
+@pytest.mark.parametrize("route", ["notice", "ask"])
+async def test_stale_lab_sessions_contribute_counts_and_anonymous_visits_can_contribute_examples(
+    client: httpx.AsyncClient, db_session: AsyncSession, demo: Demo, route: str
+) -> None:
+    created = (await client.post("/api/lab/companies", json={"name": "Fiktivt bolag"})).json()
+    company = await db_session.get(Company, created["user"]["company"]["id"])
+    assert company is not None
+    company.expires_at = utcnow() - timedelta(minutes=1)
+    await db_session.flush()
+
+    async def ask(text: str) -> httpx.Response:
+        if route == "notice":
+            return await client.post(f"/api/notices/{demo.notice.id}/questions", json={"question": text})
+        return await client.post("/api/ask", json={"question": text, "notice_id": str(demo.notice.id)})
+
+    assert (await ask("Vilken försäkring krävs enligt underlaget för våra målare?")).status_code == 200
+    assert (await client.post("/api/session/logout")).status_code == 204
+    anonymous = "Vilka bilagor krävs enligt underlaget?"
+    assert (await ask(anonymous)).status_code == 200
+    [insight] = await list_insights(db_session, utcnow() + timedelta(days=100))
+    assert insight.question_count == 2 and insight.sample_questions == [anonymous]
+    rows = (await db_session.execute(select(QuestionLog.company_id, QuestionLog.question))).all()
+    assert set(rows) == {(None, None), (None, anonymous)}
 
 
 async def test_ordinary_persona_requires_a_fictitious_company(
