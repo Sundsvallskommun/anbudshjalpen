@@ -13,11 +13,11 @@ from anbudsklar.documents.extract import DocumentTooLarge, UnreadableDocument, U
 from anbudsklar.services.checklists import is_permanent_failure, retry_delay
 from anbudsklar.services.cpv import normalize_cpv_code, normalize_cpv_codes, normalize_cpv_prefixes
 from anbudsklar.services.dates import STOCKHOLM, add_months, end_of_local_day, local_datetime
+from anbudsklar.services.deadlines import derived_due_at
 from anbudsklar.services.errors import FileTooLargeError, InvalidInputError, UnsupportedFileError
 from anbudsklar.services.files import DOCX_MIMETYPE, as_service_error, mimetype_for
 from anbudsklar.services.matching import prefilter_score
 from anbudsklar.services.questions import MAX_HISTORY_CHARS, bounded_history
-from anbudsklar.services.reminders import derived_due_at
 from anbudsklar.services.text import keywords
 from anbudsklar.services.upcoming import announcement_window
 

@@ -38,10 +38,10 @@ from anbudsklar.cpv import CPV_DIGITS, MIN_GROUP_DIGITS, best_cpv_overlap
 from anbudsklar.documents.citations import verify_match
 from anbudsklar.documents.store import current_documents, load_paged_documents
 from anbudsklar.models import ChecklistRecord, Company, MatchNotification, MatchRecord, Notice, User
+from anbudsklar.search.checklists import PUBLISHED, checklist_payload, published_checklists
 from anbudsklar.search.queries import cpv_labels
 from anbudsklar.services.access import ROLE_COMPANY, Viewer
 from anbudsklar.services.ai_usage import record_call
-from anbudsklar.services.checklists import PUBLISHED, checklist_payload, published_checklists
 from anbudsklar.services.contexts import company_profile, notice_context
 from anbudsklar.services.dates import utcnow
 from anbudsklar.services.errors import NotFoundError

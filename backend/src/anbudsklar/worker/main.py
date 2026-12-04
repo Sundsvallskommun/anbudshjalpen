@@ -25,7 +25,8 @@ from anbudsklar.db import get_engine, session_scope
 from anbudsklar.models import CpvCode, LouSection
 from anbudsklar.services.background import SessionFactory
 from anbudsklar.services.checklists import INTERPRET_INTERVAL, INTERPRET_JOB
-from anbudsklar.services.dates import STOCKHOLM
+from anbudsklar.services.dates import STOCKHOLM, utcnow
+from anbudsklar.services.deadlines import reconcile_pending_reminders
 from anbudsklar.services.errors import ConflictError
 from anbudsklar.services.jobs import JobContext, open_job_context, run_job
 
@@ -97,6 +98,8 @@ async def run_worker(settings: Settings) -> None:
     async with AsyncExitStack() as stack:
         stack.push_async_callback(get_engine().dispose)
         context = await stack.enter_async_context(open_job_context(settings))
+        async with session_scope() as session:
+            await reconcile_pending_reminders(session, utcnow())
         await ensure_reference_data(session_scope, context)
 
         async def run_named_job(job: str) -> None:

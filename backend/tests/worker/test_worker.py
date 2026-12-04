@@ -16,8 +16,9 @@ from anbudsklar.ai.heuristic import HeuristicEngine
 from anbudsklar.config import Settings
 from anbudsklar.models import JobRun, Reminder
 from anbudsklar.services import jobs
+from anbudsklar.services.deadlines import planned_due_at
 from anbudsklar.services.jobs import JobContext, JobFunction
-from anbudsklar.services.reminders import planned_due_at, send_due_reminders
+from anbudsklar.services.reminders import send_due_reminders
 from anbudsklar.worker.main import build_scheduler, ensure_reference_data, run_scheduled
 from api.factories import (
     PUBLIC_URL,

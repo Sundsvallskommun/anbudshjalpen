@@ -18,8 +18,8 @@ from anbudsklar.api.schemas import ReviewView
 from anbudsklar.contracts import PagedDocument, Task
 from anbudsklar.documents.citations import verify_review
 from anbudsklar.documents.extract import DocumentError, extract_pages
+from anbudsklar.search.checklists import checklist_payload, published_checklist
 from anbudsklar.services.ai_usage import TokenPrices, record_call, usage_view
-from anbudsklar.services.checklists import checklist_payload, published_checklist
 from anbudsklar.services.errors import ConflictError, FileTooLargeError
 from anbudsklar.services.files import as_service_error, mimetype_for
 from anbudsklar.services.notices import get_notice

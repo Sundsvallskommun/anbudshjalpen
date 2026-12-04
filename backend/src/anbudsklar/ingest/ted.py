@@ -501,7 +501,10 @@ def add_ted_facts(notice: Notice, values: NoticeValues) -> Outcome:
     return "updated" if assign_changed(notice, columns) else "unchanged"
 
 
-async def upsert_ted_notices(session: AsyncSession, records: Sequence[TedRecord]) -> IngestStats:
+async def upsert_ted_notices(
+    session: AsyncSession, records: Sequence[TedRecord], *, now: datetime | None = None
+) -> IngestStats:
+    now = now or datetime.now(UTC)
     stats = IngestStats(fetched=len(records))
     by_external_id, by_identifier = await _existing(session, records)
     from_eavrop = await _eavrop_notices(session)
@@ -517,7 +520,7 @@ async def upsert_ted_notices(session: AsyncSession, records: Sequence[TedRecord]
         if existing is not None and _version(existing.raw) > record.version:
             stats.record("unchanged")  # we already hold a newer version of this notice
             continue
-        stats.record(save_notice(session, existing, record.values))
+        stats.record(await save_notice(session, existing, record.values, now))
     await session.flush()
     return stats
 
@@ -558,6 +561,6 @@ async def ingest_ted(
     since = months_before(now.astimezone(STOCKHOLM).date(), LOOKBACK_MONTHS)
     notices = await fetch_ted_notices(client, settings, since=since)
     records = [map_ted_notice(notice, now=now) for notice in notices]
-    stats = await upsert_ted_notices(session, records)
+    stats = await upsert_ted_notices(session, records, now=now)
     log.info("TED ingestion: %s", stats.as_dict())
     return stats.as_dict()

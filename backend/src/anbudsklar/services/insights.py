@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.api.schemas import InsightItem
 from anbudsklar.models import Notice, QuestionLog
-from anbudsklar.services.checklists import checklist_payload, published_checklists, tender_deadline
+from anbudsklar.search.checklists import checklist_payload, published_checklists
+from anbudsklar.services.deadlines import tender_deadline
 from anbudsklar.visibility import shown_notices
 
 SAMPLE_QUESTIONS = 5

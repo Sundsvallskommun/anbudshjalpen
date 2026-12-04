@@ -17,8 +17,8 @@ from anbudsklar.models import AiCall, ChecklistRecord, Document, JobRun, Reminde
 from anbudsklar.services import jobs
 from anbudsklar.services.checklists import interpret_changed
 from anbudsklar.services.dates import end_of_local_day
+from anbudsklar.services.deadlines import planned_due_at
 from anbudsklar.services.jobs import JobContext
-from anbudsklar.services.reminders import planned_due_at
 
 from .factories import (
     Demo,

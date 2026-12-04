@@ -30,12 +30,13 @@ from anbudsklar.api.schemas import (
     ReadingReport,
     UnreadFile,
 )
-from anbudsklar.contracts import Checklist, MatchAssessment
+from anbudsklar.contracts import MatchAssessment
 from anbudsklar.documents.archives import MEMBER_SEPARATOR
 from anbudsklar.documents.bundle import BUNDLE_BUDGET_CHARS
 from anbudsklar.documents.extract import EXTRACTION_VERSION, DocumentError
 from anbudsklar.documents.store import is_current, store_document
 from anbudsklar.models import Document, DocumentPage, MatchRecord, Notice, PublishedAnswer
+from anbudsklar.search.checklists import checklist_payload, published_checklists
 from anbudsklar.search.queries import (
     count_notices_by_buyer,
     count_notices_by_status,
@@ -46,16 +47,14 @@ from anbudsklar.search.queries import (
 )
 from anbudsklar.services.access import Viewer
 from anbudsklar.services.checklists import (
-    checklist_payload,
     checklist_progress,
     checklist_statuses,
-    key_date,
-    published_checklists,
     to_checklist_view,
     visible_checklist,
 )
 from anbudsklar.services.cpv import normalize_cpv_codes
-from anbudsklar.services.dates import end_of_local_day, utcnow
+from anbudsklar.services.dates import utcnow
+from anbudsklar.services.deadlines import question_deadline
 from anbudsklar.services.errors import FileTooLargeError, NotFoundError
 from anbudsklar.services.files import as_service_error, mimetype_for
 from anbudsklar.visibility import is_shown
@@ -91,20 +90,6 @@ async def first_document(session: AsyncSession, notice_id: uuid.UUID) -> Documen
         .order_by(Document.created_at)
         .limit(1)
     )
-
-
-def question_deadline(notice: Notice, checklist: Checklist | None) -> datetime | None:
-    """Frågestopp as a moment: the source's own date first, else the published checklist's.
-
-    e-Avrop states the last day for questions in its time table; a checklist's date is what
-    a model read in the document, verified or not. Lists, Fråga AI and reminders all use
-    this, so they never disagree about it.
-    """
-
-    if notice.question_deadline_at is not None:
-        return notice.question_deadline_at
-    day = key_date(checklist, "fragestopp") if checklist else None
-    return end_of_local_day(day) if day else None
 
 
 def default_sort(status: NoticeStatus | None, text: str | None) -> NoticeSort:

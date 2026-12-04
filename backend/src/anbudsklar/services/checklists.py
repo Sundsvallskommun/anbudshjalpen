@@ -20,7 +20,7 @@ import json
 import logging
 import uuid
 from collections.abc import Sequence
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import NamedTuple
 
 from sqlalchemy import and_, exists, or_, select
@@ -39,17 +39,19 @@ from anbudsklar.api.schemas import (
     ReadSummary,
     VerificationSummary,
 )
-from anbudsklar.contracts import CONTRACT_VERSION, Checklist, DocumentSet, PagedDocument, Task, deadline_kind
+from anbudsklar.contracts import CONTRACT_VERSION, DocumentSet, PagedDocument, Task, deadline_kind
 from anbudsklar.documents.bundle import build_document_set
 from anbudsklar.documents.citations import verify_checklist
 from anbudsklar.documents.store import current_documents, is_current, load_paged_documents
 from anbudsklar.models import ChecklistRecord, Document, JobRun, Notice
+from anbudsklar.search.checklists import PUBLISHED, checklist_payload, published_checklist
 from anbudsklar.services.access import Viewer
 from anbudsklar.services.ai_usage import record_call
 from anbudsklar.services.answers import answer_inputs, answers_digest
 from anbudsklar.services.app_settings import review_required
 from anbudsklar.services.contexts import notice_context, unread_filenames
-from anbudsklar.services.dates import end_of_local_day, utcnow
+from anbudsklar.services.dates import utcnow
+from anbudsklar.services.deadlines import reschedule_for_notices
 from anbudsklar.services.errors import ConflictError, InvalidInputError, NotFoundError
 from anbudsklar.visibility import shown_notices
 
@@ -57,7 +59,6 @@ logger = logging.getLogger(__name__)
 
 DRAFT = "draft"
 APPROVED = "approved"
-PUBLISHED = "published"
 REJECTED = "rejected"
 EDITABLE_STATUSES = frozenset({DRAFT, APPROVED, REJECTED})
 PENDING_BATCH_SIZE = 5
@@ -78,10 +79,6 @@ MAX_ERROR_CHARS = 1000
 # --- Reading ------------------------------------------------------------------------
 
 
-def checklist_payload(record: ChecklistRecord) -> Checklist:
-    return Checklist.model_validate(record.payload)
-
-
 def to_checklist_view(record: ChecklistRecord) -> ChecklistView:
     return ChecklistView(
         id=record.id,
@@ -98,49 +95,6 @@ def to_checklist_view(record: ChecklistRecord) -> ChecklistView:
         verification=VerificationSummary.model_validate(record.verification or {}),
         checklist=checklist_payload(record),
     )
-
-
-def key_date(checklist: Checklist, kind: str) -> date | None:
-    """First dated entry of a kind (fragestopp, sista_anbudsdag, ...)."""
-
-    return next((item.date for item in checklist.dates if item.kind == kind and item.date), None)
-
-
-def tender_deadline(notice: Notice, checklist: Checklist | None) -> datetime | None:
-    """When the tender period ends, or None while nobody knows.
-
-    Usually the notice's deadline. A restricted procedure's notice only gives the last day
-    for anbudsansökan; its tender deadline comes later, so only a checklist that names
-    sista anbudsdag tells it, as the end of that day.
-    """
-
-    if deadline_kind(notice.deadline_kind) == "tender":
-        return notice.deadline_at
-    day = key_date(checklist, "sista_anbudsdag") if checklist else None
-    return end_of_local_day(day) if day else None
-
-
-async def published_checklist(session: AsyncSession, notice_id: uuid.UUID) -> ChecklistRecord | None:
-    published = await published_checklists(session, [notice_id])
-    return published.get(notice_id)
-
-
-async def published_checklists(
-    session: AsyncSession, notice_ids: Sequence[uuid.UUID]
-) -> dict[uuid.UUID, ChecklistRecord]:
-    """The latest published checklist per notice."""
-
-    if not notice_ids:
-        return {}
-    records = await session.scalars(
-        select(ChecklistRecord)
-        .where(ChecklistRecord.notice_id.in_(notice_ids), ChecklistRecord.status == PUBLISHED)
-        .order_by(ChecklistRecord.published_at.desc(), ChecklistRecord.created_at.desc())
-    )
-    latest: dict[uuid.UUID, ChecklistRecord] = {}
-    for record in records:
-        latest.setdefault(record.notice_id, record)
-    return latest
 
 
 async def has_checklist(session: AsyncSession, document_id: uuid.UUID) -> bool:
@@ -341,6 +295,8 @@ async def interpret_document(
     )
     session.add(record)
     await session.flush()
+    if publish_now:
+        await reschedule_for_notices(session, [notice.id], utcnow())
     await session.refresh(record)
     logger.info("Interpreted document %s with %s (%s attempts)", document_id, run.engine, run.attempts)
     return record
@@ -708,9 +664,11 @@ async def publish_checklist(session: AsyncSession, checklist_id: uuid.UUID) -> C
         raise ConflictError(
             _NOT_PUBLISHABLE.get(record.status, "Checklistan måste godkännas innan den publiceras.")
         )
+    published_at = utcnow()
     record.status = PUBLISHED
-    record.published_at = utcnow()
+    record.published_at = published_at
     await session.flush()
+    await reschedule_for_notices(session, [record.notice_id], published_at)
     return record
 
 
@@ -735,6 +693,7 @@ async def publish_pending(session: AsyncSession) -> int:
         record.published_at = utcnow()
         published += 1
     await session.flush()
+    await reschedule_for_notices(session, sorted(seen), utcnow())
     return published
 
 
@@ -775,6 +734,7 @@ async def withdraw_checklist(session: AsyncSession, checklist_id: uuid.UUID, not
     if notice is not None:
         notice.updated_at = utcnow()
     await session.flush()
+    await reschedule_for_notices(session, [record.notice_id], utcnow())
     return record
 
 
