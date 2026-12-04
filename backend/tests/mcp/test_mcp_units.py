@@ -202,15 +202,17 @@ def test_an_overdue_announcement_points_to_the_notices() -> None:
     ("kind", "label"), [("tender", "sista anbudsdag: "), ("request", "sista dag för anbudsansökan: ")]
 )
 def test_a_notice_line_names_its_kind_of_deadline(kind: str, label: str) -> None:
+    deadline = datetime(2026, 10, 30, 22, 59, tzinfo=UTC)
     notice = Notice(
         id=uuid.uuid4(),
         title="Fasadrenovering",
         status="open",
         cpv_codes=["45454100"],
-        deadline_at=datetime(2026, 10, 30, 22, 59, tzinfo=UTC),
+        deadline_at=deadline,
         deadline_kind=kind,
         is_fictitious=False,
     )
-    line = notice_line(notice)
+    line = notice_line(notice, datetime(2026, 10, 30, 12, tzinfo=UTC))
     assert f"{label}2026-10-30 kl. 23:59" in line
     assert ("går att lämna anbudsansökan" in line) is (kind == "request")
+    assert "status: avslutad" in notice_line(notice, deadline)
