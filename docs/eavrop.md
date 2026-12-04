@@ -85,13 +85,15 @@ zip-arkiv packas upp, och de filer i det som går att läsa blir egna dokument m
 ("11.4 Ritningar.zip › plan.pdf"), aldrig tolkade för sig; det i arkivet som inte går att läsa sägs på en rad. Bilder,
 film och ritningar i andra format hoppas över, och står med namn och skäl på annonsen (`unread_files`), på
 upphandlingssidan, i MCP-verktyget `hamta_upphandling` och i förteckningen modellen får. En fil hämtas igen när annonsen eller filen har
-ändrats efter att vi sparade den. Samma innehåll sparas inte två gånger. Har e-Avrop publicerat en ny version under
+ändrats efter att vi sparade den. Filer med samma innehåll delar lagringsutrymme och varje källfil har sin egen
+referens. Har e-Avrop publicerat en ny version under
 samma namn blir den ett nytt dokument, och det gamla märks ersatt (`superseded_by`): bara aktuella dokument når
 motorerna, sökningen, MCP och dokumentlistan, men raden finns kvar så att äldre checklistors källänkar fungerar.
 
 När en fullständig fillista eller arkivförteckning slutar ange en bilaga tas den bort ur aktuellt underlag.
 Äldre källhänvisningar fungerar fortfarande. Om en tidigare filversion återkommer blir den aktuell igen.
-En ofullständig fillista eller en misslyckad arkivhämtning får inte dra tillbaka dokument.
+Om fillistan är ofullständig eller om ett tidigare inläst arkiv inte kan öppnas behålls berörda dokument.
+Importen försöker läsa källan igen vid nästa körning även om annonsens ändringsdatum är detsamma.
 
 **Huvuddokumentet** är det tolkningen startar från; tolkningen läser alla dokument
 ([beslut 0020](decisions/0020-checklistan-lases-ur-alla-dokument.md)), så valet avgör bara ordningen. Det väljs på
