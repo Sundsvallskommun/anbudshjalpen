@@ -95,7 +95,8 @@ function StatusControl({
       label="Visa upphandlingar"
       value={status}
       onChange={(value) => onChange(value as StatusChoice)}
-      layout={isPhone ? "fill" : "hug"}
+      layout="hug"
+      size={isPhone ? "sm" : "md"}
     >
       {STATUS_CHOICES.map((choice) => (
         <SegmentedControlItem

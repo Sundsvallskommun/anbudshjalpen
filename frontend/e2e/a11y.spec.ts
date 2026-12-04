@@ -65,7 +65,22 @@ async function openStep(page: Page, step: "Krav" | "Granska") {
 }
 
 const STATES: State[] = [
-  { name: "upphandlingar", persona: null, go: (page) => open(page, "/upphandlingar") },
+  {
+    name: "upphandlingar",
+    persona: null,
+    go: async (page) => {
+      await open(page, "/upphandlingar");
+      const choices = page.getByRole("radiogroup", { name: "Visa upphandlingar" }).getByRole("radio");
+      await expect(choices.filter({ hasText: /Planerade \d/ })).toHaveCount(1);
+      const clipped = await choices.evaluateAll((items) => items.filter((item) =>
+        Array.from(item.querySelectorAll<HTMLElement>("*")).some((label) =>
+          label.clientWidth > 0 && label.scrollWidth > label.clientWidth + 1
+          && ["hidden", "clip"].includes(getComputedStyle(label).overflowX)
+        )
+      ).map((item) => item.textContent));
+      expect(clipped, "Alla statusval visar hela etiketten och antalet").toEqual([]);
+    },
+  },
   { name: "logga-in", persona: null, go: (page) => open(page, "/logga-in") },
   { name: "regelhjalpen", persona: null, go: (page) => open(page, "/regelhjalpen") },
   {
