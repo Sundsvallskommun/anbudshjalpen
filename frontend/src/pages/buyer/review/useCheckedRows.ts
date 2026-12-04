@@ -1,67 +1,79 @@
-import { useCallback, useEffect, useState } from "react";
+import { hashKey } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import type { ReviewRow } from "./rows";
 
-const STORAGE_PREFIX = "anbudsklar:granskning:";
+const DIGEST = /^[0-9a-f]{64}$/u;
 
-function storageKey(checklistId: string): string {
-  return `${STORAGE_PREFIX}${checklistId}`;
-}
-
-/** The marks saved for a checklist, or none when storage is empty, blocked or holds something else. */
-export function readChecked(checklistId: string): Set<string> {
+/** Identify the exact row reviewed, including its citations and their verification. */
+async function fingerprint(row: ReviewRow, documentId: string): Promise<string> {
+  const { item } = row;
+  const value = item.section === "requirement"
+    ? { ...item.value, answer_citation: item.value.answer_citation ?? null }
+    : item.value;
+  const content = hashKey([documentId, row.key, item.section, value]); // stable across JSON property order
   try {
-    const stored: unknown = JSON.parse(window.localStorage.getItem(storageKey(checklistId)) ?? "[]");
-    return new Set(Array.isArray(stored) ? stored.filter((key): key is string => typeof key === "string") : []);
+    const bytes = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(content));
+    return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
   } catch {
-    return new Set();
+    // Without Web Crypto the exact content can still be compared in memory. Never persist draft text.
+    return content;
   }
 }
 
-function writeChecked(checklistId: string, keys: ReadonlySet<string>) {
-  try {
-    if (keys.size === 0) window.localStorage.removeItem(storageKey(checklistId));
-    else window.localStorage.setItem(storageKey(checklistId), JSON.stringify([...keys]));
-  } catch {
-    // A private window or blocked storage: the marks last as long as the page.
-  }
+interface RowVersion {
+  token: string;
+  saved: boolean;
 }
 
-export interface CheckedRows {
-  checked: ReadonlySet<string>;
-  setChecked: (key: string, isChecked: boolean) => void;
-  /** Moves a mark to a row's new key after an edit changed it. */
-  rename: (from: string, to: string) => void;
-}
+/** Keep review marks in this browser without storing the buyer's unpublished text. */
+export function useCheckedRows(checklistId: string, documentId: string, rows: readonly ReviewRow[]) {
+  const storageKey = `anbudsklar:granskning:${checklistId}`;
+  const [versions, setVersions] = useState<ReadonlyMap<ReviewRow, RowVersion>>(() => new Map());
+  const [markedHere, setMarkedHere] = useState<ReadonlyMap<string, boolean>>(() => new Map());
 
-/**
- * The buyer's "Kontrollerad" marks on a checklist's rows. They are a working aid for the review, not part of the
- * checklist, so they are kept in this browser only (like the company's ticks before submitting, direction.md section
- * 4), per checklist.
- */
-export function useCheckedRows(checklistId: string): CheckedRows {
-  const [checked, setCheckedKeys] = useState<ReadonlySet<string>>(() => readChecked(checklistId));
+  useEffect(() => {
+    try {
+      // Old marks identified only the row, without the content reviewed.
+      window.localStorage.removeItem(storageKey);
+    } catch { /* Storage is optional. */ }
+  }, [storageKey]);
 
-  useEffect(() => writeChecked(checklistId, checked), [checklistId, checked]);
-
-  const setChecked = useCallback((key: string, isChecked: boolean) => {
-    setCheckedKeys((previous) => {
-      if (previous.has(key) === isChecked) return previous;
-      const next = new Set(previous);
-      if (isChecked) next.add(key);
-      else next.delete(key);
-      return next;
+  useEffect(() => {
+    let mounted = true;
+    const read = async (row: ReviewRow): Promise<[ReviewRow, RowVersion]> => {
+      const token = await fingerprint(row, documentId);
+      let saved = false;
+      try {
+        saved = DIGEST.test(token) && window.localStorage.getItem(`${storageKey}:${token}`) === "1";
+      } catch { /* The open page still holds any marks made here. */ }
+      return [row, { token, saved }];
+    };
+    void Promise.all(rows.map(read)).then((entries) => {
+      if (mounted) setVersions(new Map(entries));
     });
-  }, []);
+    return () => { mounted = false; };
+  }, [documentId, rows, storageKey]);
 
-  const rename = useCallback((from: string, to: string) => {
-    if (from === to) return;
-    setCheckedKeys((previous) => {
-      if (!previous.has(from)) return previous;
-      const next = new Set(previous);
-      next.delete(from);
-      next.add(to);
-      return next;
-    });
-  }, []);
+  const checked = useMemo(() => {
+    const keys = new Set<string>();
+    for (const row of rows) {
+      const version = versions.get(row);
+      if (version && (markedHere.get(version.token) ?? version.saved)) keys.add(row.key);
+    }
+    return keys;
+  }, [rows, versions, markedHere]);
 
-  return { checked, setChecked, rename };
+  const setChecked = async (row: ReviewRow, isChecked: boolean) => {
+    const token = versions.get(row)?.token ?? await fingerprint(row, documentId);
+    setMarkedHere((previous) => new Map(previous).set(token, isChecked));
+    if (!DIGEST.test(token)) return;
+    try {
+      // Each row has its own mark, so checking one cannot replace another tab's work.
+      const key = `${storageKey}:${token}`;
+      if (isChecked) window.localStorage.setItem(key, "1");
+      else window.localStorage.removeItem(key);
+    } catch { /* A private window can still keep the mark until navigation. */ }
+  };
+
+  return { checked, setChecked };
 }

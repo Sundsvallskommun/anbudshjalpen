@@ -1,3 +1,4 @@
+import { webcrypto } from "node:crypto";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -77,6 +78,7 @@ beforeEach(() => {
 
 afterEach(() => {
   window.localStorage.clear();
+  vi.unstubAllGlobals();
 });
 
 describe("ChecklistReviewPage: header", () => {
@@ -139,18 +141,38 @@ describe("ChecklistReviewPage: decisions", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Godkänn och publicera checklistan" })).not.toBeInTheDocument());
   });
 
-  it("keeps the confirmation open after a conflicting edit in another tab", async () => {
+  it("retains unchanged reviewed rows and asks for a fresh review after a conflicting edit", async () => {
+    vi.stubGlobal("crypto", webcrypto);
     const message = "Checklistan har ändrats. Ladda om sidan och granska den nya versionen.";
     const calls = mockApi([
       ...routes(draftChecklistView),
       { method: "POST", path: `${BASE}/approve`, status: 409, body: { detail: message } },
     ]);
-    open();
+    const { unmount } = open();
+    const checked = (name: string) => screen.getByRole("checkbox", { name: `Kontrollerad: ${name}` });
+    const unchanged = draftChecklistView.checklist.requirements[0]!.title;
+    await userEvent.click(await screen.findByRole("checkbox", { name: `Kontrollerad: ${unchanged}` }));
+    await userEvent.click(checked("Två referensuppdrag"));
+    await userEvent.click(checked("Prisbilaga"));
     await userEvent.click(await screen.findByRole("button", { name: "Godkänn och publicera" }));
     const dialog = await screen.findByRole("dialog", { name: "Godkänn och publicera checklistan" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Godkänn och publicera" }));
     expect(await within(dialog).findByText(message)).toBeInTheDocument();
     expect(writes(calls)).toEqual(["POST /approve"]);
+
+    unmount();
+    const revised = structuredClone(draftChecklistView);
+    revised.revision += 1;
+    revised.checklist.requirements[0]!.answer_citation = null;
+    revised.checklist.requirements[1]!.plain_language = "Två uppdrag under de senaste två åren.";
+    revised.checklist.attachments[0]!.citation.page = 13;
+    mockApi(routes(revised));
+    open();
+    await waitFor(() => expect(checked(unchanged)).toBeChecked());
+    expect(checked("Två referensuppdrag")).not.toBeChecked();
+    expect(checked("Prisbilaga")).not.toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "Godkänn och publicera" }));
+    expect(await screen.findByText("5 rader är inte markerade som kontrollerade.")).toBeInTheDocument();
   });
 
   it("only publishes a checklist that is already approved", async () => {
@@ -372,17 +394,24 @@ describe("ChecklistReviewPage: editing", () => {
     expect(screen.getByText("Prisbilaga")).toBeInTheDocument();
   });
 
-  it("keeps the buyer's Kontrollerad marks in this browser", async () => {
+  it("keeps a confirmed row across reloads and discards older marks that only identify the row", async () => {
+    vi.stubGlobal("crypto", webcrypto);
+    const key = `anbudsklar:granskning:${CHECKLIST_ID}`;
+    window.localStorage.setItem(key, JSON.stringify(["krav:K2"]));
     mockApi(routes(draftChecklistView));
     const { unmount } = open();
 
-    await userEvent.click(await screen.findByRole("checkbox", { name: "Kontrollerad: Två referensuppdrag" }));
+    const row = await screen.findByRole("checkbox", { name: "Kontrollerad: Två referensuppdrag" });
+    expect(row).not.toBeChecked();
+    await userEvent.click(row);
     expect(screen.getByRole("progressbar", { name: "Kontrollerat 1 av 6" })).toBeInTheDocument();
-    expect(JSON.parse(window.localStorage.getItem(`anbudsklar:granskning:${CHECKLIST_ID}`) ?? "[]")).toEqual(["krav:K2"]);
+    expect(window.localStorage.getItem(key)).toBeNull();
+    const savedKeys = Object.keys(window.localStorage).filter((entry) => entry.startsWith(key));
+    expect(savedKeys.map((entry) => entry.slice(key.length + 1))).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/u)]);
 
     unmount();
     open();
-    expect(await screen.findByRole("checkbox", { name: "Kontrollerad: Två referensuppdrag" })).toBeChecked();
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Kontrollerad: Två referensuppdrag" })).toBeChecked());
   });
 });
 

@@ -2,11 +2,10 @@ import { useMemo } from "react";
 import type { Checklist, NoticeDeadlineKind } from "../../../api/types";
 import { autoChecks, kindMismatches, needsCheck, rowHints, type AutoCheck } from "./checks";
 import type { RowState } from "./ReviewList";
-import { checklistRows, type ReviewRow } from "./rows";
+import type { ReviewRow } from "./rows";
 import type { DocumentHeading } from "./sections";
 
 export interface ReviewModel {
-  rows: ReviewRow[];
   checks: AutoCheck[];
   states: RowState[];
   /**
@@ -19,6 +18,7 @@ export interface ReviewModel {
 /** What the page derives from the working copy: its rows, the automatic checks, and what each row needs. */
 export function useReviewModel({
   checklist,
+  rows,
   noticeDeadline,
   noticeDeadlineKind,
   headings,
@@ -27,6 +27,7 @@ export function useReviewModel({
   checked,
 }: {
   checklist: Checklist;
+  rows: ReviewRow[];
   noticeDeadline: string | null;
   noticeDeadlineKind: NoticeDeadlineKind;
   headings: ReadonlyMap<string, string>;
@@ -34,7 +35,6 @@ export function useReviewModel({
   changed: ReadonlySet<string>;
   checked: ReadonlySet<string>;
 }): ReviewModel {
-  const rows = useMemo(() => checklistRows(checklist), [checklist]);
   const context = useMemo(
     () => ({ checklist, rows, noticeDeadline, noticeDeadlineKind, headings, evaluationSection }),
     [checklist, rows, noticeDeadline, noticeDeadlineKind, headings, evaluationSection],
@@ -51,5 +51,5 @@ export function useReviewModel({
     rows.find((row) => row.citation?.check === "unverified" || row.citation?.check === "moved")?.key ??
     rows[0]?.key ??
     null;
-  return { rows, checks, states, defaultKey };
+  return { checks, states, defaultKey };
 }
