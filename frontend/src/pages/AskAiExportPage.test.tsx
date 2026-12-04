@@ -96,6 +96,18 @@ describe("The conversation as a document (decision 0014)", () => {
     expect(answerCitationLine({ ...quote, check: "unverified" }, [publishedAnswer])).toBe("hittades inte bland inköps svar");
     expect(answerCitationLine({ ...quote, check: "verified" }, [])).toBe("hittades inte bland inköps svar");
   });
+  it("prints a read-only profile answer with its source and without a save confirmation", async () => {
+    const reply = "Antal anställda i er profil är 12.";
+    const profile = { ...profileChatView, applied: false, changes: [], profile: null, fitting_notices: null, reply };
+    storeConversation("general", [{ id: 1, question: "Hur många anställda har vi?", answer: null, rules: null, profile, error: null }]);
+    mockApi(baseRoutes(companyUser));
+    renderApp("/fraga-ai/utskrift?amne=general");
+
+    expect(await screen.findByText(reply)).toBeInTheDocument();
+    expect(screen.getByText(/^Från Anbudshjälpen/u)).toHaveTextContent("Uppgifterna kommer från er företagsprofil.");
+    expect(screen.queryByText(/Ändringarna är sparade/u)).not.toBeInTheDocument();
+  });
+
   it("prints a conversation with the profile: the message, the reply, what changed and the tools (decision 0025)", async () => {
     storeConversation("general", [
       { id: 1, question: "Vi har numera tolv anställda", answer: null, rules: null, profile: profileChatView, error: null },

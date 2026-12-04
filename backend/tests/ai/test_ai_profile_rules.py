@@ -27,6 +27,17 @@ CANDIDATES = [
 ]
 
 
+@pytest.mark.parametrize(
+    "message", ["Har vi 20 anställda?", "Hur många anställda har vi", "Vi har 20 anställda?"]
+)
+def test_profile_questions_read_the_saved_value(message: str) -> None:
+    profile = PROFILE.model_copy(update={"employees": 0})
+    change = read_profile_change(profile, CANDIDATES, message)
+    assert change.reply == "Antal anställda i er profil är 0."
+    assert change.employees is None and change.cpv_add == []
+    assert read_profile_change(profile, [], "Kan du ändra uppgiften till 20 anställda?").employees == 20
+
+
 def test_numbers_and_certificates_are_read_from_plain_sentences() -> None:
     message = "Vi har numera tolv anställda, omsätter 6,5 miljoner och är ISO 14001-certifierade."
     change = read_profile_change(PROFILE, CANDIDATES, message)

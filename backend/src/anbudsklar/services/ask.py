@@ -58,7 +58,7 @@ _RULES_DESCRIPTION = (
     "kommunens styrdokument för inköp."
 )
 _PROFILE_DESCRIPTION = (
-    "Företagets egen profil i Anbudshjälpen: ändra beskrivning, CPV-koder, orter, antal anställda, "
+    "Företagets egen profil i Anbudshjälpen: läs eller ändra beskrivning, CPV-koder, orter, antal anställda, "
     "omsättning, certifieringar, försäkring eller referenser."
 )
 

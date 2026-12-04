@@ -16,6 +16,7 @@ import re
 from collections.abc import Sequence
 
 from anbudsklar.ai.engine import QuestionTurn
+from anbudsklar.ai.profile_rules import asks_about_stored_profile, is_read_question
 from anbudsklar.contracts import Subject, SubjectChoice, SubjectOption
 
 # The page's own subject when nothing else decides: the documents on a notice page.
@@ -41,12 +42,6 @@ _RULE_WORDS = re.compile(
     r"uteslutning|likabehandling|proportionalitet|sekretess|anbudsöppning|tilldelningsbeslut|"
     r"förhandlat förfarande|öppet förfarande|selektivt förfarande|dynamiskt inköpssystem|"
     r"\bESPD\b|egenförsäkran|\bramavtal\b",
-    re.IGNORECASE,
-)
-# A question, as opposed to a statement about the company.
-_QUESTION = re.compile(
-    r"\?|^(?:vad|vilka|vilken|vilket|hur|när|var|varför|vem|måste|ska|får|kan|behöver|finns|är|gäller|"
-    r"stämmer|räcker|krävs|går)\b",
     re.IGNORECASE,
 )
 # A statement that changes the profile: the company now has, is or does something, or
@@ -91,11 +86,13 @@ def choose_subject_by_rules(
     if len(offered) == 1:
         return SubjectChoice(subject=offered[0], reason=_ONLY_ONE)
     text = question.strip()
-    is_question = _QUESTION.search(text) is not None
+    is_question = is_read_question(text)
     about_documents = "underlag" in offered and _DOCUMENT_WORDS.search(text) is not None
     about_rules = _RULE_WORDS.search(text) is not None
     changes_profile = "profil" in offered and not is_question and _PROFILE_CHANGE.search(text) is not None
 
+    if "profil" in offered and not about_documents and not about_rules and asks_about_stored_profile(text):
+        return SubjectChoice(subject="profil", reason="Frågan gäller en uppgift i er profil.")
     if changes_profile and not about_documents and not about_rules:
         return SubjectChoice(subject="profil", reason=_REASONS["profil"])
     if about_documents and not about_rules:

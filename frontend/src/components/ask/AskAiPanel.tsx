@@ -15,7 +15,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { useSession } from "../../api/queries";
-import type { IsoDateTime, Subject } from "../../api/types";
+import type { IsoDateTime } from "../../api/types";
 import { calendarDateOf, formatLongDate, isPassed } from "../../lib/format";
 import { useIsPhone } from "../../lib/usePhone";
 import { AnswerCard } from "../../pages/notice/steps/question/AnswerCard";
@@ -91,8 +91,9 @@ function subtitleOf(ai: AskAiApi): string {
  * something else than the documents: the rules in general, or a change to the profile. The answer's own tools row
  * says what decided it.
  */
-function subjectNote(subject: Subject | null, ai: AskAiApi): string | null {
-  if (subject === "profil") return "Ändring i er profil";
+function subjectNote(turn: Turn, ai: AskAiApi): string | null {
+  const subject = subjectOf(turn);
+  if (subject === "profil") return turn.profile?.applied ? "Ändring i er profil" : PROFILE_SUBJECT;
   if (subject === "regler" && ai.notice) return "Allmänt om reglerna, inte om just den här upphandlingen";
   return null;
 }
@@ -116,7 +117,7 @@ function Answer({ turn, ai }: { turn: Turn; ai: AskAiApi }) {
     return <ErrorNotice title="Frågan kunde inte besvaras" error={turn.error} onRetry={ai.isPending ? undefined : () => ai.retry(turn.id)} />;
   }
   const subject = subjectOf(turn);
-  const note = subjectNote(subject, ai);
+  const note = subjectNote(turn, ai);
   return (
     <VStack gap={1}>
       {note && <Text type="supporting">{note}</Text>}

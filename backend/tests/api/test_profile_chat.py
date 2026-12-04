@@ -72,7 +72,7 @@ async def test_an_unclear_message_saves_nothing(
     assert body["applied"] is False
     assert body["changes"] == [] and body["profile"] is None and body["fitting_notices"] is None
     assert body["reply"].startswith("Jag förstod inte vad som ska ändras")
-    assert [tool["name"] for tool in body["tools"]] == ["hamta_profil", "sok_cpv", "tolka_meddelande"]
+    assert [tool["name"] for tool in body["tools"]] == ["hamta_profil"]
     assert (await client.get("/api/profile")).json() == before
 
 
