@@ -15,9 +15,8 @@ tender period is covered by procurement secrecy. The allowlist below is by exact
 the log-document address, and the ingestion tests show that nothing else is fetched.
 
 This is not a documented part of the API. The file is a log written for people, so the parser
-is deliberately forgiving: an entry it cannot read is dropped and logged, never stored
-half-read. What we could not verify is marked UNCERTAIN in the code; it is listed for the
-conversation with Antirio in docs/eavrop.md.
+validates the whole log before any earlier answer may be removed. The remaining questions for Antirio
+are listed in docs/eavrop.md.
 """
 
 from __future__ import annotations
@@ -34,7 +33,7 @@ from urllib.parse import parse_qs, urlsplit
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from anbudsklar.ingest.common import assign_changed
+from anbudsklar.ingest.common import IngestError, assign_changed
 from anbudsklar.ingest.notices import STOCKHOLM
 from anbudsklar.models import PublishedAnswer
 
@@ -144,19 +143,18 @@ def decode_log(data: bytes) -> str:
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        return data.decode("cp1252", errors="replace")
+        try:
+            return data.decode("cp1252")
+        except UnicodeDecodeError as exc:
+            raise IngestError("Frågeloggens teckenkodning kunde inte läsas.") from exc
 
 
 def parse_question_log(text: str) -> list[LoggedEntry]:
-    """Every block of the log, in file order. Blocks the log does not open properly are dropped.
+    """Read a complete snapshot before a missing answer can count as a withdrawal.
 
-    The file is a sequence of headers (see `_HEADER`), each followed by its text until the
-    next header. An "Orginal Fraga" opens a question; "Besvarad Fraga" and "Svar" belong to
-    the question opened last. Text that would itself look like a header, say a supplier who
-    writes "Svar:" on a line of its own, is read as a header: UNCERTAIN whether e-Avrop
-    escapes such lines, so the parser accepts the ambiguity rather than guessing.
+    Each question has three sections in order, even while it awaits an answer. A blank
+    file and a complete log containing only unanswered questions or messages are valid.
     """
-
     entries: list[LoggedEntry] = []
     current: _Block | None = None
     section: str | None = None
@@ -166,23 +164,28 @@ def parse_question_log(text: str) -> list[LoggedEntry]:
         if header is None:
             if current is not None and section is not None:
                 current.parts[section].append(line)
+            elif line.strip():
+                raise IngestError("Frågeloggen har text utanför en känd post.")
             continue
         kind, moment = header.group("kind"), _parse_moment(header.group("moment"))
         if kind in ("Orginal Fraga", "Meddelande"):
             if current is not None:
-                entries.append(current.entry())
+                entries.append(current.entry(section))
+            if moment is None:
+                raise IngestError("Frågeloggen saknar tid för en ny post.")
             current = _Block("question" if kind == "Orginal Fraga" else "message", moment)
             section = "original" if kind == "Orginal Fraga" else "answer"
         elif current is None or current.kind != "question":
-            log.warning("e-Avrop question log: %r outside a question; skipped", kind)
-            section = None
-        elif kind == "Besvarad Fraga":
+            raise IngestError("Frågeloggen har en svarsrubrik utanför en fråga.")
+        elif kind == "Besvarad Fraga" and section == "original":
             current.answered_at = moment
             section = "question"
-        else:
+        elif kind == "Svar" and section == "question":
             section = "answer"
+        else:
+            raise IngestError("Frågeloggens rubriker har oväntad ordning.")
     if current is not None:
-        entries.append(current.entry())
+        entries.append(current.entry(section))
     return entries
 
 
@@ -210,16 +213,22 @@ class _Block:
     def __post_init__(self) -> None:
         self.parts: dict[str, list[str]] = {"original": [], "question": [], "answer": []}
 
-    def entry(self) -> LoggedEntry:
+    def entry(self, section: str | None) -> LoggedEntry:
         original = _clean("\n".join(self.parts["original"]))
         published = _clean("\n".join(self.parts["question"]))
+        answer = _clean("\n".join(self.parts["answer"]))
+        if section != "answer" or (
+            self.kind == "question"
+            and (not original or bool(answer) != (self.answered_at is not None) or (answer and not published))
+        ):
+            raise IngestError("Frågeloggen innehåller en ofullständig post.")
         return LoggedEntry(
             kind=self.kind,
             asked_at=self.asked_at,
             original=original,
             question=published or original,
             answered_at=self.answered_at,
-            answer=_clean("\n".join(self.parts["answer"])),
+            answer=answer,
         )
 
 
@@ -228,8 +237,8 @@ def _parse_moment(value: str | None) -> datetime | None:
         return None
     try:
         return datetime.strptime(value, "%Y-%m-%d %H:%M:%S").replace(tzinfo=STOCKHOLM)
-    except ValueError:
-        return None
+    except ValueError as exc:
+        raise IngestError("Frågeloggen har en ogiltig tidpunkt.") from exc
 
 
 def _clean(text: str) -> str:

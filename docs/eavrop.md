@@ -146,8 +146,9 @@ Så används den:
 - **Bara besvarade frågor sparas**, i tabellen `published_answers`, med frågan som den publicerades, svaret och
   tidpunkterna. Obesvarade frågor och meddelanden sparas inte. Nyckeln är frågans ursprungliga lydelse och tid, så
   att ett redigerat svar uppdateras i stället för att sparas två gånger.
-- **Loggen är sanningen.** Ett svar som inte längre står i loggen tas bort. En logg som inte går att hämta eller läsa
-  ändrar ingenting och räknas som `answers_failed` i jobbets statistik.
+- **Loggen är sanningen.** En fullständig logg med enbart obesvarade frågor eller en tom logg kan betyda att tidigare
+  svar dragits tillbaka. Om en post är ofullständig, formatet okänt eller hämtningen misslyckas behålls föregående
+  svar och jobbet räknar ett läsfel.
 - **Öppna upphandlingar läses varje körning.** Ett svar ändrar inte projektets `UpdatedDate`, så ändringskontrollen
   i steg 2 ovan skulle missa det. En TED-annons med underlag från e-Avrop läses med
   `/v1/procurements/by-procurement-id/{id}`.

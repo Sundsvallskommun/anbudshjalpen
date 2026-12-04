@@ -774,8 +774,20 @@ async def test_an_edited_or_withdrawn_answer_is_mirrored(
     assert (await db_session.scalars(select(PublishedAnswer))).all() == []
 
 
+@pytest.mark.parametrize(
+    "unreadable",
+    [
+        httpx.Response(500),
+        httpx.Response(200, text="Nytt och okänt format"),
+        httpx.Response(200, text=QUESTION_LOG + "Orginal Fraga 2026-10-15 12:00:00:\nAvbruten fråga"),
+    ],
+)
 async def test_a_question_log_that_cannot_be_read_changes_nothing(
-    respx_mock: respx.MockRouter, client: httpx.AsyncClient, api_settings: Settings, db_session: AsyncSession
+    unreadable: httpx.Response,
+    respx_mock: respx.MockRouter,
+    client: httpx.AsyncClient,
+    api_settings: Settings,
+    db_session: AsyncSession,
 ) -> None:
     respx_mock.get(LIST_URL).mock(return_value=httpx.Response(200, json=[_list_item(900100)]))
     respx_mock.get(f"{API}/v1/procurements/900100").mock(return_value=httpx.Response(200, json=_project()))
@@ -783,7 +795,7 @@ async def test_a_question_log_that_cannot_be_read_changes_nothing(
     question_log, _ = _mock_question_log(respx_mock)
 
     await ingest_eavrop(db_session, client, api_settings, now=NOW, request_interval=0)
-    question_log.mock(return_value=httpx.Response(500))
+    question_log.mock(return_value=unreadable)
     stats = await ingest_eavrop(db_session, client, api_settings, now=NOW, request_interval=0)
 
     assert stats["answers_failed"] == 1 and "answers_deleted" not in stats
