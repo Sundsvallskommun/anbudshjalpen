@@ -98,7 +98,11 @@ def to_notice_checklist(record: ChecklistRecord) -> NoticeChecklistView:
 
 
 def to_checklist_view(record: ChecklistRecord) -> ChecklistView:
-    return ChecklistView(**to_notice_checklist(record).model_dump(), revision=record.revision, reviewer_note=record.reviewer_note)
+    return ChecklistView(
+        **to_notice_checklist(record).model_dump(),
+        revision=record.revision,
+        reviewer_note=record.reviewer_note,
+    )
 
 
 async def has_checklist(session: AsyncSession, document_id: uuid.UUID) -> bool:
