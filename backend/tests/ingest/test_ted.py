@@ -164,6 +164,19 @@ def test_contract_notice_after_its_deadline_is_closed(page: dict[str, Any]) -> N
     assert record.version == 2  # an eForms change notice
 
 
+def test_contract_notice_closes_at_the_exact_deadline() -> None:
+    raw = {
+        "publication-number": "TEST-1",
+        "notice-type": "cn-standard",
+        "notice-title": {"swe": "Fiktiv upphandling"},
+        "deadline-receipt-tender-date-lot": ["2026-11-03+01:00"],
+        "deadline-receipt-tender-time-lot": ["12:00:00+01:00"],
+    }
+    deadline = datetime(2026, 11, 3, 12, 0, tzinfo=CET)
+    assert map_ted_notice(raw, now=deadline - timedelta(microseconds=1)).values.status == "open"
+    assert map_ted_notice(raw, now=deadline).values.status == "closed"
+
+
 def test_joint_procurement_lists_every_buyer(page: dict[str, Any]) -> None:
     values = map_ted_notice(notice(page, "651454-2026"), now=RECORDED_AT).values
 

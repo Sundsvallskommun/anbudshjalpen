@@ -10,6 +10,7 @@ from typing import get_args
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from anbudsklar import notice_status
 from anbudsklar.api.schemas import (
     DocumentInfo,
     DocumentOrigin,
@@ -41,6 +42,7 @@ from anbudsklar.search.queries import (
     count_notices_by_buyer,
     count_notices_by_status,
     cpv_labels,
+    expired_open_notices,
     list_published_answers,
     notice_order,
     search_notices,
@@ -60,8 +62,6 @@ from anbudsklar.services.files import as_service_error, mimetype_for
 from anbudsklar.visibility import is_shown
 
 MANUAL_SOURCE = "manual"
-OPEN = "open"
-CLOSED = "closed"
 PLANNED = "planned"
 MAX_DOCUMENT_BYTES = 50 * 1024 * 1024
 _FITS: frozenset[str] = frozenset(get_args(Fit))
@@ -99,7 +99,7 @@ def default_sort(status: NoticeStatus | None, text: str | None) -> NoticeSort:
     match first.
     """
 
-    if status == OPEN:
+    if status == notice_status.OPEN:
         return "deadline"
     return notice_order(None, text)
 
@@ -120,6 +120,7 @@ async def list_notices(
     """One page of notices, with how many each status choice would list for the same filters."""
 
     text = text or None
+    as_of = utcnow()
     applied = notice_order(sort or default_sort(status, text), text)
     notices, total = await search_notices(
         session,
@@ -129,21 +130,23 @@ async def list_notices(
         source=source,
         buyer=buyer or None,
         order=applied,
+        as_of=as_of,
         limit=limit,
         offset=offset,
     )
     per_status, everything = await count_notices_by_status(
         session,
-        (OPEN, PLANNED),
+        (notice_status.OPEN, PLANNED),
+        as_of=as_of,
         text=text,
         cpv_prefixes=cpv_prefixes or None,
         source=source,
         buyer=buyer or None,
     )
     return NoticeList(
-        items=await notice_summaries(session, notices, viewer),
+        items=await notice_summaries(session, notices, viewer, as_of=as_of),
         total=total,
-        counts=NoticeCounts(open=per_status[OPEN], planned=per_status[PLANNED], all=everything),
+        counts=NoticeCounts(open=per_status[notice_status.OPEN], planned=per_status[PLANNED], all=everything),
         sort=applied,
     )
 
@@ -165,7 +168,7 @@ async def list_buyers(
 
 
 async def notice_summaries(
-    session: AsyncSession, notices: Sequence[Notice], viewer: Viewer
+    session: AsyncSession, notices: Sequence[Notice], viewer: Viewer, *, as_of: datetime | None = None
 ) -> list[NoticeSummary]:
     """Summaries with what the viewer may know: checklist state and the company's fit."""
 
@@ -175,11 +178,11 @@ async def notice_summaries(
     fits = await _fits(session, ids, viewer)
     labels = await cpv_labels(session, {code for notice in notices if (code := main_cpv_code(notice))})
     question_deadlines = await _question_deadlines(session, notices)
-    now = utcnow()
+    now = as_of or utcnow()
     return [
         _summary(
             notice,
-            status=effective_status(notice, now),
+            status=notice_status.effective_status(notice, now),
             has_documents=notice.id in with_documents,
             checklist_status=statuses[notice.id].status if notice.id in statuses else "none",
             checklist_reviewed=statuses[notice.id].reviewed if notice.id in statuses else False,
@@ -212,30 +215,13 @@ def main_cpv_code(notice: Notice) -> str | None:
     return notice.cpv_codes[0] if notice.cpv_codes else None
 
 
-def effective_status(notice: Notice, now: datetime) -> str:
-    """The status as of now: an open notice whose deadline has passed is closed.
-
-    The stored status is only rewritten by ingestion and the `close_expired` job, so it
-    can lag behind the deadline by up to one job interval.
-    """
-
-    if notice.status == OPEN and notice.deadline_at is not None and notice.deadline_at <= now:
-        return CLOSED
-    return notice.status
-
-
 async def close_expired_notices(session: AsyncSession, now: datetime) -> dict[str, int]:
-    """Store `closed` on open notices whose deadline has passed, whatever their source.
-
-    Search filters, the MCP tools and matching read the stored status. Manual and fixture
-    notices are never ingested again, and TED and e-Avrop only once a day, so without
-    this job a notice would be shown as open after its deadline.
-    """
+    """Keep the stored status in step with public reads between imports, for every source."""
 
     closed = await session.scalars(
         update(Notice)
-        .where(Notice.status == OPEN, Notice.deadline_at.is_not(None), Notice.deadline_at <= now)
-        .values(status=CLOSED)
+        .where(expired_open_notices(now))
+        .values(status=notice_status.CLOSED)
         .returning(Notice.id)
     )
     return {"closed": len(closed.all())}
@@ -417,7 +403,7 @@ async def create_notice(session: AsyncSession, data: NoticeCreate) -> Notice:
         cpv_codes=normalize_cpv_codes(data.cpv_codes),
         notice_type="contract",
         procedure=data.procedure,
-        status=OPEN if data.deadline_at is None or data.deadline_at > now else CLOSED,
+        status=notice_status.status_from_deadline(data.deadline_at, now),
         published_at=now,
         deadline_at=data.deadline_at,
         deadline_kind=data.deadline_kind,

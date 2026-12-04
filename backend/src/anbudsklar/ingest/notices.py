@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from anbudsklar import notice_status
 from anbudsklar.contracts import DeadlineKind
 from anbudsklar.ingest.common import Outcome, assign_changed
 from anbudsklar.models import Notice
@@ -19,7 +20,6 @@ from anbudsklar.services.deadlines import reschedule_for_notices
 
 STOCKHOLM = ZoneInfo("Europe/Stockholm")
 
-NoticeStatus = Literal["open", "closed", "awarded", "planned"]
 NoticeKind = Literal["contract", "award", "planned"]
 
 
@@ -31,7 +31,7 @@ class NoticeValues:
     external_id: str
     title: str
     notice_type: NoticeKind
-    status: NoticeStatus
+    status: notice_status.NoticeStatus
     raw: dict[str, Any]
     description: str | None = None
     buyer: str | None = None
@@ -64,12 +64,6 @@ def eavrop_procurement_id(url: str | None) -> str | None:
 
     match = _EAVROP_NOTICE_LINK.search(url or "")
     return match.group(1) if match else None
-
-
-def status_from_deadline(deadline: datetime | None, now: datetime) -> NoticeStatus:
-    """A contract notice is open until its deadline; without a deadline it accepts tenders continuously."""
-
-    return "open" if deadline is None or deadline >= now else "closed"
 
 
 def start_of_day(day: date) -> datetime:
