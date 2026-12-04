@@ -10,7 +10,6 @@ remembers the first mode that worked.
 from __future__ import annotations
 
 import logging
-import re
 from collections.abc import Sequence
 from typing import Any, Literal
 
@@ -52,7 +51,8 @@ from anbudsklar.contracts import (
     Task,
     model_output_schema,
 )
-from anbudsklar.policy_refs import parse_policy_reference
+from anbudsklar.lou_refs import lou_references_in, parse_lou_reference
+from anbudsklar.policy_refs import cites_policy_section, parse_policy_reference
 
 logger = logging.getLogger(__name__)
 
@@ -62,40 +62,22 @@ _CUT_OFF_MESSAGE = (
     "Språkmodellens svar blev för långt och höggs av innan det var klart. Dela upp underlaget, eller välj "
     "en modell som kan skriva längre svar."
 )
-_LAW_REFERENCE = re.compile(r"(\d+)\s*kap\.\s*(\d+\s*[a-z]?)\s*§", re.IGNORECASE)
-
-
-def _law_keys(text: str) -> set[tuple[str, str]]:
-    return {(chapter, section.replace(" ", "").lower()) for chapter, section in _LAW_REFERENCE.findall(text)}
-
-
-def _cites_policy(answer: str, reference: str) -> bool:
-    """True when the answer names a steering-document section in any of the usual forms.
-
-    "Inköpsstrategin 5.2", "inköpsstrategin, avsnitt 5.2" and "inköpsstrategins avsnitt 5.2"
-    all count; "5.21" does not count for 5.2.
-    """
-
-    parsed = parse_policy_reference(reference)
-    if parsed is None:
-        return False
-    name, number = parsed
-    if name is None:
-        return False
-    pattern = rf"{re.escape(name)}s?\W{{0,20}}?(?:avsnitt\s*)?{re.escape(number)}(?!\.?\d)"
-    return re.search(pattern, answer, re.IGNORECASE) is not None
 
 
 def cited_sources(answer: str, context: list[RuleContext]) -> list[RuleSource]:
     """The rule texts an answer refers to: "N kap. M §" for the law, the document's name and
     section number for a steering document, or the literal reference."""
 
-    cited_keys = _law_keys(answer)
+    cited_law = set(lou_references_in(answer))
     sources: list[RuleSource] = []
     for item in context:
-        keys = _law_keys(item.reference)
-        cited = (keys and keys <= cited_keys) or item.reference in answer
-        if cited or _cites_policy(answer, item.reference):
+        if law := parse_lou_reference(item.reference):
+            cited = law in cited_law
+        elif (policy := parse_policy_reference(item.reference)) and policy[0]:
+            cited = cites_policy_section(answer, policy[0], policy[1])
+        else:
+            cited = item.reference in answer
+        if cited:
             sources.append(RuleSource(title=item.title, reference=item.reference, url=item.url))
     return sources
 

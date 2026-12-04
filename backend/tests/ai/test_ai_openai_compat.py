@@ -171,6 +171,21 @@ def test_cited_sources_match_literal_references() -> None:
     assert cited_sources("Inget citerat.", context) == []
 
 
+async def test_rules_answer_attaches_only_the_sections_it_names() -> None:
+    references = (
+        "Inköpsstrategin 6",
+        "Inköpsstrategin 6.1",
+        "Inköpsstrategin 6.1.1",
+        "LOU 19 kap. 3 a §",
+        "LOU 19 a kap. 3 a §",
+    )
+    context = [RuleContext(reference=ref, title=ref, text="Fiktiv källtext.") for ref in references]
+    endpoint = FakeEndpoint(_completion("Se Inköpsstrategin 6.1.1 och 19 a kap. 3a § LOU."))
+    answer, _ = await _engine(endpoint).answer_rules("Vilka avsnitt är det?", None, context)
+
+    assert [source.reference for source in answer.sources] == ["Inköpsstrategin 6.1.1", "LOU 19 a kap. 3 a §"]
+
+
 def test_cited_sources_match_steering_document_sections_in_their_usual_forms() -> None:
     sustainable = RuleContext(reference="Inköpsstrategin 5.2", title="Hållbara inköp", text="…")
     other = RuleContext(reference="Inköpsstrategin 5.21", title="Påhittat avsnitt", text="…")

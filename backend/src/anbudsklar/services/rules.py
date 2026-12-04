@@ -20,7 +20,6 @@ from anbudsklar.policy_refs import parse_policy_reference, policy_note, policy_r
 from anbudsklar.search.queries import (
     get_lou_section,
     get_policy_section,
-    parse_lou_reference,
     search_rule_texts,
 )
 from anbudsklar.services.ai_usage import TokenPrices, record_call, usage_view
@@ -99,7 +98,7 @@ async def complete_source(session: AsyncSession, source: RuleSource) -> RuleSour
 
     reference = source.reference or ""
     if reference.startswith("LOU"):
-        parsed = parse_lou_reference(reference)
+        parsed = lou_refs.parse_lou_reference(reference)
         section = await get_lou_section(session, *parsed) if parsed else None
         excerpt = source.excerpt or (lou_refs.lou_excerpt(section.text) if section else None)
         return source.model_copy(update={"kind": "law", "excerpt": excerpt})
