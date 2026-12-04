@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from uuid import UUID
 
 import httpx
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.ai.heuristic import HeuristicEngine
@@ -88,11 +90,13 @@ async def test_turning_the_review_off_publishes_what_waits_and_what_comes(
     assert draft.status == "published"
 
 
-async def test_turning_review_off_preserves_a_newer_publication(
-    client: httpx.AsyncClient, db_session: AsyncSession, demo: Demo
+@pytest.mark.parametrize("age", [timedelta(days=1), timedelta(0)])
+async def test_turning_review_off_preserves_a_publication_at_least_as_recent_as_the_draft(
+    client: httpx.AsyncClient, db_session: AsyncSession, demo: Demo, age: timedelta
 ) -> None:
     older = await add_checklist(db_session, demo.notice, demo.document, demo_checklist(demo), status="draft")
-    older.created_at = demo.checklist.created_at - timedelta(days=1)
+    older.created_at = demo.checklist.created_at - age
+    older.id = UUID(int=1)  # A tie in the transaction timestamp must preserve the published decision.
     await db_session.flush()
     await login(client, "inkopare")
 
