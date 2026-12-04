@@ -6,12 +6,13 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from anbudsklar.documents.store import store_document
-from anbudsklar.models import JobRun, MatchRecord, PublishedAnswer, QuestionLog
-from anbudsklar.services.dates import end_of_local_day
 from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from anbudsklar.documents.store import store_document
+from anbudsklar.models import JobRun, MatchRecord, PublishedAnswer, QuestionLog
+from anbudsklar.services.dates import end_of_local_day
 
 from .factories import (
     Demo,
@@ -100,8 +101,10 @@ async def test_review_note_is_only_in_the_administrative_response(
             await login(client, role)
         notice = (await client.get(f"/api/notices/{demo.notice.id}")).json()
         assert "reviewer_note" not in notice["checklist"]
+        assert "revision" not in notice["checklist"]
     review = await client.get(f"/api/admin/checklists/{demo.checklist.id}")
     assert review.json()["reviewer_note"] == demo.checklist.reviewer_note
+    assert review.json()["revision"] == demo.checklist.revision
 
 
 async def test_detail_without_published_checklist(
