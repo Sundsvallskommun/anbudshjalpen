@@ -308,8 +308,8 @@ krav i e-Avrops formulär gör inte kravets citat okontrollerat.
 **Datum och vikter.** I en checklista måste ett datum (`KeyDate.date`) och en vikt i utvärderingen (`weight_percent`)
 stå i sitt citat (`documents/values.py`). Annars räknas citatet som **kunde inte kontrolleras**, även om texten står på
 sidan, och det räknas in i antalet som inköparen ser före publiceringen. Ett datum som modellen har räknat fram, till
-exempel "sex dagar före sista anbudsdag", blir därför okontrollerat. Ett datum som står utan år stämmer om dag och
-månad stämmer.
+exempel "sex dagar före sista anbudsdag", blir därför okontrollerat. Står det bara ”9/11” jämför kontrollen dag och
+månad. Står det ”9/11 2026” måste också året stämma.
 
 **I webbappen** har varje påstående en diskret länk till sin källa på en egen rad: "Källa: 6.1
 Upphandlingsföreskrifter.pdf, s. 5", med filnamnet så att läsaren ser vilket dokument som gäller. Bara avvikelser får

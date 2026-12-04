@@ -605,6 +605,21 @@ def test_a_date_without_year_in_the_quote_still_verifies() -> None:
     assert verified.dates[0].citation.check == "verified"
 
 
+def test_a_numeric_date_with_a_written_year_cannot_verify_another_year() -> None:
+    quote = "Sista anbudsdag är 9/11 2026."
+    dates = [
+        KeyDate(
+            kind="sista_anbudsdag",
+            date=dt.date(year, 11, 9),
+            description="Anbudsdag",
+            citation=_citation(1, quote),
+        )
+        for year in (2026, 2027)
+    ]
+    verified, _ = verify_checklist(_checklist(dates), [quote])
+    assert [item.citation.check for item in verified.dates] == ["verified", "unverified"]
+
+
 def test_a_moved_quote_that_states_the_date_stays_moved(tender_pages: list[str]) -> None:
     quote = "Frågor ställs i e-Avrop senast 2026-11-04."
     item = KeyDate(
