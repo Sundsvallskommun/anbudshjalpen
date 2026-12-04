@@ -81,8 +81,8 @@ const personas: Persona[] = [
   },
 ];
 
-export function session(user: UserView | null, labCompanies: LabCompanyRef[] = []): SessionView {
-  return { user, personas, lab_companies: labCompanies };
+export function session(user: UserView | null, labCompanies: LabCompanyRef[] = [], scope = `test:${user?.id ?? "visitor"}:1`) {
+  return { user, personas, lab_companies: labCompanies, conversation_scope: scope } satisfies SessionView;
 }
 
 export const noticeSummary: NoticeSummary = {

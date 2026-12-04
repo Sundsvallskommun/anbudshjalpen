@@ -60,6 +60,11 @@ async def test_a_participant_creates_a_company_and_is_signed_in(
     assert company is not None and company.is_lab and not company.is_fictitious and company.org_number is None
     profile = await client.get("/api/profile")
     assert profile.status_code == 200 and profile.json()["description"] == ""
+    scope = body["conversation_scope"]
+    assert scope and (await client.get("/api/session")).json()["conversation_scope"] == scope
+    continued = (await client.post("/api/lab/sessions", json={"company_id": str(company.id)})).json()
+    assert continued["user"]["id"] == user["id"] and continued["conversation_scope"] != scope
+
     # The demo personas are untouched, and the company is now on the login page.
     assert [persona["key"] for persona in body["personas"]] == ["foretagare", "inkopare"]
     assert [item["name"] for item in body["lab_companies"]] == ["Fiktiv Måleri AB"]

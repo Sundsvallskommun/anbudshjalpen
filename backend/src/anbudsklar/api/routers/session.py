@@ -16,7 +16,13 @@ from anbudsklar.api.deps import (
 from anbudsklar.api.gate import WRONG_CODE_MESSAGE, code_matches, gate_enabled, gate_passed, set_gate_cookie
 from anbudsklar.api.limits import rate_limited
 from anbudsklar.api.schemas import AppConfig, GateRequest, LoginRequest, SessionView
-from anbudsklar.api.security import SESSION_COOKIE, clear_session_cookie, set_session_cookie
+from anbudsklar.api.security import (
+    SESSION_COOKIE,
+    begin_session,
+    clear_session_cookie,
+    login_conversation_scope,
+    visitor_conversation_scope,
+)
 from anbudsklar.services.access import ROLE_BUYER
 from anbudsklar.services.app_settings import review_required
 from anbudsklar.services.dates import utcnow
@@ -75,6 +81,7 @@ async def enter_gate(body: GateRequest, response: Response, settings: SettingsDe
 
 @router.get("/session")
 async def current_session(
+    request: Request,
     user: CurrentUserDep,
     session: SessionDep,
     response: Response,
@@ -82,7 +89,13 @@ async def current_session(
     buyer_enabled: BuyerEnabledDep,
 ) -> SessionView:
     response.headers["Cache-Control"] = "no-store"
+    scope = (
+        login_conversation_scope(request.cookies[SESSION_COOKIE])
+        if user
+        else visitor_conversation_scope(request, response, settings)
+    )
     return SessionView(
+        conversation_scope=scope,
         user=await user_view(session, user) if user else None,
         personas=await list_personas(session, available_roles(buyer_enabled=buyer_enabled)),
         lab_companies=await list_lab_companies(session, now=utcnow()) if lab_enabled(settings) else [],
@@ -107,14 +120,16 @@ async def login(
     if body.persona == ROLE_BUYER and not buyer_enabled:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=BUYER_DISABLED_MESSAGE)
     user = await persona_user(session, body.persona)
-    previous = request.cookies.get(SESSION_COOKIE)
-    if previous:
-        store.delete(previous)
-    set_session_cookie(response, store.create(user.id), settings)
+    scope = begin_session(request, response, store, user.id, settings)
     response.headers["Cache-Control"] = "no-store"
     personas = await list_personas(session, available_roles(buyer_enabled=buyer_enabled))
     lab_companies = await list_lab_companies(session, now=utcnow()) if lab_enabled(settings) else []
-    return SessionView(user=await user_view(session, user), personas=personas, lab_companies=lab_companies)
+    return SessionView(
+        conversation_scope=scope,
+        user=await user_view(session, user),
+        personas=personas,
+        lab_companies=lab_companies,
+    )
 
 
 @router.post("/session/logout", status_code=204)
