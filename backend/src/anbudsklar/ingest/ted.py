@@ -510,13 +510,9 @@ async def upsert_ted_notices(session: AsyncSession, records: Sequence[TedRecord]
         if existing is None and record.notice_identifier:
             existing = by_identifier.get(record.notice_identifier)
         eavrop = from_eavrop.get(eavrop_procurement_id(record.values.documents_url) or "")
-        if existing is None and eavrop is not None:
-            # The same procurement is already stored from e-Avrop (decision 0021). A prior
-            # information notice adds nothing to it.
-            if record.values.notice_type == "contract":
-                stats.record(add_ted_facts(eavrop, record.values))
-            else:
-                stats.skipped += 1
+        if existing is None and eavrop is not None and record.values.notice_type == "contract":
+            # Only a competition notice represents the same procurement in both sources (decision 0021).
+            stats.record(add_ted_facts(eavrop, record.values))
             continue
         if existing is not None and _version(existing.raw) > record.version:
             stats.record("unchanged")  # we already hold a newer version of this notice

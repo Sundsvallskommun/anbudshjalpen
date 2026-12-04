@@ -10,9 +10,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from anbudsklar.ingest.common import IngestError
 from anbudsklar.ingest.eavrop_qa import (
     QA_LOG_FILENAME,
     LoggedEntry,
@@ -151,21 +153,23 @@ def test_the_published_wording_is_shown_but_the_original_is_the_key() -> None:
     assert len(answer_key(entry)) == 64
 
 
-def test_blocks_outside_a_question_are_dropped_without_failing() -> None:
-    stray = "Svar :\nEtt svar utan fråga.\n\nBesvarad Fraga 2026-10-06 10:38:45:\nx\n" + QUESTION_LOG
-    entries = parse_question_log(stray)
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Bara text utan rubriker",
+        "Svar :\nEtt svar utan fråga.\n" + QUESTION_LOG,
+        QUESTION_LOG + "Orginal Fraga 2026-10-12 15:10:00:\nEn ofullständig ny fråga",
+        QUESTION_LOG.replace("2026-10-06", "2026-13-45"),
+        QUESTION_LOG.replace("Besvarad Fraga :", "Publicerad fråga :"),
+    ],
+)
+def test_an_unreadable_or_partial_log_is_not_a_snapshot(text: str) -> None:
+    with pytest.raises(IngestError):
+        parse_question_log(text)
 
-    assert len(entries) == 3
-    assert entries[0].original == "Ska ställning ingå i priset för fasadmålningen?"
-    assert parse_question_log("") == []
-    assert parse_question_log("Bara text utan rubriker\n") == []
 
-
-def test_a_header_without_a_readable_time_still_parses() -> None:
-    [entry] = parse_question_log("Orginal Fraga 2026-13-45 99:00:00:\nFråga?\nSvar :\nSvar.\n")
-
-    assert entry.asked_at is None
-    assert not entry.is_published  # never answered, whatever the answer text says
+def test_an_empty_log_is_a_valid_snapshot() -> None:
+    assert parse_question_log(" \n") == []
 
 
 # --- Storing -----------------------------------------------------------------------

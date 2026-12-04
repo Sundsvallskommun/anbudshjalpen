@@ -555,20 +555,31 @@ async def test_an_update_from_eavrop_keeps_what_ted_added(
     assert notice.buyer == "Fiktiva Bostäder AB" and notice.raw["ted"]["url"] == TED_PAGE
 
 
-async def test_a_prior_information_notice_stays_teds_own(
-    respx_mock: respx.MockRouter, client: httpx.AsyncClient, api_settings: Settings, db_session: AsyncSession
+@pytest.mark.parametrize("ted_first", [False, True])
+async def test_a_prior_notice_keeps_its_identity_in_either_ingestion_order(
+    ted_first: bool,
+    respx_mock: respx.MockRouter,
+    client: httpx.AsyncClient,
+    api_settings: Settings,
+    db_session: AsyncSession,
 ) -> None:
-    planned = _ted_notice(notice_type="planned", status="planned")
-    db_session.add(planned)
-    await db_session.flush()
+    planned = _ted_record(notice_type="planned", status="planned")
     respx_mock.get(LIST_URL).mock(return_value=httpx.Response(200, json=[_list_item(900100)]))
     respx_mock.get(f"{API}/v1/procurements/900100").mock(return_value=httpx.Response(200, json=_project()))
     _mock_documents(respx_mock)
 
-    stats = await ingest_eavrop(db_session, client, api_settings, now=NOW, request_interval=0)
+    if ted_first:
+        await upsert_ted_notices(db_session, [planned])
+    await ingest_eavrop(db_session, client, api_settings, now=NOW, request_interval=0)
+    await upsert_ted_notices(db_session, [planned])
+    await upsert_ted_notices(db_session, [planned])
 
-    assert stats["inserted"] == 1 and "linked" not in stats
-    assert planned.source == "ted"
+    notices = list(await db_session.scalars(select(Notice).order_by(Notice.source)))
+    assert [(row.source, row.external_id, row.notice_type) for row in notices] == [
+        ("eavrop", "900001", "contract"),
+        ("ted", planned.values.external_id, "planned"),
+    ]
+    assert "ted" not in notices[0].raw
 
 
 def _ted_record(version: int = 1, **changes: Any) -> TedRecord:
@@ -621,19 +632,6 @@ async def test_ted_adds_its_facts_to_a_procurement_already_stored_from_eavrop(
     stats = await upsert_ted_notices(db_session, [_ted_record(version=1)])
 
     assert stats.unchanged == 1 and eavrop.buyer == "Fiktiva Fastigheter AB"
-
-
-async def test_ted_adds_no_prior_information_notice_of_a_procurement_from_eavrop(
-    db_session: AsyncSession,
-) -> None:
-    eavrop = Notice(source="eavrop", external_id="900001", title="Fiktiv ommålning", status="open", raw={})
-    db_session.add(eavrop)
-    await db_session.flush()
-
-    stats = await upsert_ted_notices(db_session, [_ted_record(notice_type="planned", status="planned")])
-
-    assert stats.skipped == 1 and "ted" not in eavrop.raw
-    assert (await db_session.scalar(select(func.count()).select_from(Notice))) == 1
 
 
 async def test_without_token_the_job_does_nothing(
@@ -776,8 +774,20 @@ async def test_an_edited_or_withdrawn_answer_is_mirrored(
     assert (await db_session.scalars(select(PublishedAnswer))).all() == []
 
 
+@pytest.mark.parametrize(
+    "unreadable",
+    [
+        httpx.Response(500),
+        httpx.Response(200, text="Nytt och okänt format"),
+        httpx.Response(200, text=QUESTION_LOG + "Orginal Fraga 2026-10-15 12:00:00:\nAvbruten fråga"),
+    ],
+)
 async def test_a_question_log_that_cannot_be_read_changes_nothing(
-    respx_mock: respx.MockRouter, client: httpx.AsyncClient, api_settings: Settings, db_session: AsyncSession
+    unreadable: httpx.Response,
+    respx_mock: respx.MockRouter,
+    client: httpx.AsyncClient,
+    api_settings: Settings,
+    db_session: AsyncSession,
 ) -> None:
     respx_mock.get(LIST_URL).mock(return_value=httpx.Response(200, json=[_list_item(900100)]))
     respx_mock.get(f"{API}/v1/procurements/900100").mock(return_value=httpx.Response(200, json=_project()))
@@ -785,7 +795,7 @@ async def test_a_question_log_that_cannot_be_read_changes_nothing(
     question_log, _ = _mock_question_log(respx_mock)
 
     await ingest_eavrop(db_session, client, api_settings, now=NOW, request_interval=0)
-    question_log.mock(return_value=httpx.Response(500))
+    question_log.mock(return_value=unreadable)
     stats = await ingest_eavrop(db_session, client, api_settings, now=NOW, request_interval=0)
 
     assert stats["answers_failed"] == 1 and "answers_deleted" not in stats
