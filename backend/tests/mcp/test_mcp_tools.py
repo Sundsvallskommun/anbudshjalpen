@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.contracts import AnswerCitation, Checklist
 from anbudsklar.mcp.output import STOCKHOLM
-from anbudsklar.mcp.reads import latest_published_checklist
+from anbudsklar.search.checklists import published_checklist
 from anbudsklar.services.dates import add_months
 from anbudsklar.services.upcoming import announcement_window
 from api.factories import add_document
@@ -242,7 +242,7 @@ async def test_checklist_shows_only_the_published_version(db_session: AsyncSessi
 async def test_reviewed_checklist_names_the_verified_file_and_current_buyer_answer_per_requirement(
     db_session: AsyncSession, seeded: Seeded
 ) -> None:
-    record = await latest_published_checklist(db_session, seeded.notice.id)
+    record = await published_checklist(db_session, seeded.notice.id)
     assert record is not None
     record.approved_at = record.published_at
     checklist = Checklist.model_validate(record.payload)
@@ -288,7 +288,7 @@ async def test_reviewed_checklist_names_the_verified_file_and_current_buyer_answ
 async def test_checklist_keeps_historical_document_identity_and_reports_unconfirmed_sources(
     db_session: AsyncSession, seeded: Seeded
 ) -> None:
-    record = await latest_published_checklist(db_session, seeded.notice.id)
+    record = await published_checklist(db_session, seeded.notice.id)
     assert record is not None
     replacement = await add_document(
         db_session, seeded.notice, ["Reviderat underlag"], filename=seeded.document.filename
