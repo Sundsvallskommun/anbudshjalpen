@@ -90,7 +90,8 @@ export interface ReviewPageProps {
 export function ReviewPage({ view, notice }: ReviewPageProps) {
   const autosave = useChecklistAutosave(view);
   const { checklist } = autosave;
-  const checkedRows = useCheckedRows(view.id);
+  const rows = useMemo(() => checklistRows(checklist), [checklist]);
+  const checkedRows = useCheckedRows(view.id, view.document_id, rows);
   const decisions = useDecisions(view, autosave);
   const toast = useToast();
   const hasPane = useMediaQuery(WIDE_QUERY);
@@ -121,8 +122,9 @@ export function ReviewPage({ view, notice }: ReviewPageProps) {
   const texts = usePageTexts(view.notice_id, documentInfo?.id, pagesToRead);
   const headings = useRequirementHeadings(checklist.requirements, texts);
   const evaluationSection = useMemo(() => (hasNoEvaluation ? evaluationHeading(texts) : null), [hasNoEvaluation, texts]);
-  const { rows, checks, states, defaultKey } = useReviewModel({
+  const { checks, states, defaultKey } = useReviewModel({
     checklist,
+    rows,
     noticeDeadline: notice?.deadline_at ?? null,
     noticeDeadlineKind: notice?.deadline_kind ?? "tender",
     headings,
@@ -180,7 +182,7 @@ export function ReviewPage({ view, notice }: ReviewPageProps) {
   };
   const editSummary = () => startEditing({ mode: "summary", summary: checklist.summary });
 
-  /** Saves an item and keeps its marks and selection on it, though its key may change with what was edited. */
+  /** Keep selection on the edited version, even when its key changes. */
   const saveItem = (item: RowItem) => {
     if (!editing || editing.mode === "summary") return;
     const index = editing.mode === "edit" ? editing.index : null;
@@ -189,7 +191,6 @@ export function ReviewPage({ view, notice }: ReviewPageProps) {
     const listIndex = index ?? nextRows.filter((row) => row.item.section === item.section).length - 1;
     const saved = nextRows.find((row) => row.item.section === item.section && row.index === listIndex);
     if (saved) {
-      if (editing.mode === "edit") checkedRows.rename(editing.key, saved.key);
       markChanged(saved.key);
       setSelectedKey(saved.key);
     }
@@ -334,7 +335,7 @@ export function ReviewPage({ view, notice }: ReviewPageProps) {
                 isEditable={isEditable}
                 hasPane={hasPane}
                 onSelect={select}
-                onCheckedChange={(row, isChecked) => checkedRows.setChecked(row.key, isChecked)}
+                onCheckedChange={checkedRows.setChecked}
                 onEdit={edit}
                 onRemove={remove}
               />

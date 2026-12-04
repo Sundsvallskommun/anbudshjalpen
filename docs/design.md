@@ -374,7 +374,8 @@ tillbaka till länken när dialogen stängs.
   formuläret öppnas i en dialog. Saknar checklistan utvärderingskriterier säger kontrollen var underlaget beskriver
   utvärderingen ("… underlaget har kapitlet 4 Utvärdering på sida 6"), och "Lägg till" öppnar ett kriterium med den
   sidan som källa. Listan filtreras på Alla, Flaggade, Ändrade och Kontrollerade (de två sista bara medan checklistan
-  går att ändra), och varje rad har en kryssruta "Kontrollerad". Ändringar sparas medan man arbetar. Beslutet står
+  går att ändra), och varje rad har en kryssruta "Kontrollerad". Ett kryss gäller radens text och källhänvisning.
+  Ändras någon av dem behöver raden kontrolleras igen. Övriga kryss behålls. Ändringar sparas medan man arbetar. Beslutet står
   sist, i en rad som är sticky på bredare skärmar: "Kontrollerat x av y", "Avvisa…", "Fler val" och primärknappen
   "Godkänn och publicera" med bekräftelse. En avvisad eller tillbakadragen checklista visar motiveringen och "Öppna som
   utkast igen".

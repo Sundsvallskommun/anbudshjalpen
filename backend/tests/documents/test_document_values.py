@@ -6,7 +6,7 @@ import datetime as dt
 
 import pytest
 
-from anbudsklar.documents.values import stated_dates, states_date, states_percentage
+from anbudsklar.documents.values import stated_dates, states_date, states_percentage, states_tender_deadline
 
 NOV_9 = dt.date(2026, 11, 9)
 
@@ -55,6 +55,38 @@ def test_impossible_dates_are_ignored() -> None:
 
 def test_a_date_without_year_keeps_month_and_day() -> None:
     assert stated_dates("den 29 februari") == (set(), {(2, 29)})
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Sista anbudsdag: 2026-11-09 kl. 12.00.",
+        "Anbud ska ha kommit in senast den 9 november 2026.",
+        "Den 9/11 2026 är sista dagen för att lämna anbud.",
+        "Sista dag att lämna in anbud är 2026-11-09.",
+        "Tidsfrist för mottagande av anbud\n9.11.2026",
+    ],
+)
+def test_submission_deadline_must_name_the_action_and_full_date(quote: str) -> None:
+    assert states_tender_deadline(quote, NOV_9, f"Upphandlingen är fiktiv. {quote}")
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Sista anbudsdag är den 9 november.",
+        "Sista dag för anbudsansökan är 2026-11-09.",
+        "Frågor om anbudet ska ställas senast den 9 november 2026.",
+        "Sista anbudsdag meddelas senare. Frågestopp 2026-11-09.",
+        "Sista anbudsdag: 2026-11-09 eller 2026-11-12.",
+        "Frågestopp och sista anbudsdag: 2026-11-09.",
+        "Preliminär sista anbudsdag: 2026-11-09.",
+        "Sista anbudsdag är inte den 9 november 2026.",
+        "Sista anbudsdag: 2025-11-09.",
+    ],
+)
+def test_another_deadline_or_an_unclear_date_does_not_release_questions(quote: str) -> None:
+    assert not states_tender_deadline(quote, NOV_9, quote)
 
 
 @pytest.mark.parametrize(
