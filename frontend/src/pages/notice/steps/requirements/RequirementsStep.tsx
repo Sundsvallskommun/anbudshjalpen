@@ -10,7 +10,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useId, useState } from "react";
 import { useConfig } from "../../../../api/queries";
-import type { Checklist, ChecklistView, NoticeDetail, UserView } from "../../../../api/types";
+import type { Checklist, NoticeChecklistView, NoticeDetail, UserView } from "../../../../api/types";
 import { Attachments, ATTACHMENTS_ID } from "../../../../components/checklist/Attachments";
 import {
   attachmentGroups,
@@ -120,7 +120,7 @@ function TaskTiles({ checklist }: { checklist: Checklist }) {
 }
 
 /** For inköp only: the checklist on the notice page is not what companies see until it is published. */
-function UnpublishedBanner({ view, user }: { view: ChecklistView; user: UserView | null }) {
+function UnpublishedBanner({ view, user }: { view: NoticeChecklistView; user: UserView | null }) {
   return (
     <Banner
       status="warning"
@@ -156,7 +156,7 @@ function Summary({ checklist }: { checklist: Checklist }) {
  * 0013) and the next step, which leads on to 2 Granska; questions go to the floating "Fråga AI" button (decision
  * 0014), so the step never ends in a panel the reader has to close to get on.
  */
-export function RequirementsStep({ notice, view, user }: { notice: NoticeDetail; view: ChecklistView; user: UserView | null }) {
+export function RequirementsStep({ notice, view, user }: { notice: NoticeDetail; view: NoticeChecklistView; user: UserView | null }) {
   const { goTo } = useStepNav();
   const config = useConfig();
   const isPhone = useIsPhone();

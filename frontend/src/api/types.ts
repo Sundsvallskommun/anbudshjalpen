@@ -423,8 +423,7 @@ export interface VerificationSummary {
   read?: ReadSummary | null;
 }
 
-export interface ChecklistView {
-  revision: number;
+export interface NoticeChecklistView {
   id: Uuid;
   notice_id: Uuid;
   document_id: Uuid;
@@ -436,9 +435,13 @@ export interface ChecklistView {
   published_at: IsoDateTime | null;
   /** Inköp approved it. False for a checklist published without review (decision 0011). */
   reviewed: boolean;
-  reviewer_note: string | null;
   verification: VerificationSummary;
   checklist: Checklist;
+}
+
+export interface ChecklistView extends NoticeChecklistView {
+  revision: number;
+  reviewer_note: string | null;
 }
 
 export interface MatchView {
@@ -501,7 +504,7 @@ export interface NoticeDetail extends NoticeSummary {
   historical_documents?: DocumentInfo[];
   /** Files the source lists that were not read in, so the list above is never taken for all of them. */
   unread_files: UnreadFile[];
-  checklist: ChecklistView | null;
+  checklist: NoticeChecklistView | null;
   /** Where a checklist on its way is; null when none is coming, so the page never promises one (decision 0019). */
   checklist_progress: ChecklistProgress | null;
   match: MatchView | null;

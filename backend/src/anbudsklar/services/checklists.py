@@ -36,6 +36,7 @@ from anbudsklar.api.schemas import (
     ChecklistView,
     InterpretationState,
     InterpretationView,
+    NoticeChecklistView,
     ReadSummary,
     VerificationSummary,
 )
@@ -79,9 +80,8 @@ MAX_ERROR_CHARS = 1000
 # --- Reading ------------------------------------------------------------------------
 
 
-def to_checklist_view(record: ChecklistRecord) -> ChecklistView:
-    return ChecklistView(
-        revision=record.revision,
+def to_notice_checklist(record: ChecklistRecord) -> NoticeChecklistView:
+    return NoticeChecklistView(
         id=record.id,
         notice_id=record.notice_id,
         document_id=record.document_id,
@@ -92,10 +92,13 @@ def to_checklist_view(record: ChecklistRecord) -> ChecklistView:
         approved_at=record.approved_at,
         published_at=record.published_at,
         reviewed=record.approved_at is not None,
-        reviewer_note=record.reviewer_note,
         verification=VerificationSummary.model_validate(record.verification or {}),
         checklist=checklist_payload(record),
     )
+
+
+def to_checklist_view(record: ChecklistRecord) -> ChecklistView:
+    return ChecklistView(**to_notice_checklist(record).model_dump(), revision=record.revision, reviewer_note=record.reviewer_note)
 
 
 async def has_checklist(session: AsyncSession, document_id: uuid.UUID) -> bool:

@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.contracts import Checklist, deadline_kind
+from anbudsklar.documents.values import stated_dates
 from anbudsklar.models import Notice, Reminder
 from anbudsklar.search.checklists import checklist_payload, published_checklist, published_checklists
 from anbudsklar.services.dates import end_of_local_day, local_date, local_datetime
@@ -35,8 +36,22 @@ def tender_deadline(notice: Notice, checklist: Checklist | None) -> datetime | N
 
     if deadline_kind(notice.deadline_kind) == "tender":
         return notice.deadline_at
-    day = key_date(checklist, "sista_anbudsdag") if checklist else None
-    return end_of_local_day(day) if day else None
+    if checklist is None:
+        return None
+    # This date releases suppliers' free text. A year inferred by a model or an older
+    # checklist whose quote did not contain the stored date cannot establish that deadline.
+    supported = {
+        item.date
+        for item in checklist.dates
+        if item.kind == "sista_anbudsdag"
+        and item.date is not None
+        and item.citation.check in {"verified", "moved"}
+        and item.date in stated_dates(item.citation.quote)[0]
+    }
+    if len(supported) != 1:
+        return None
+    deadline = end_of_local_day(supported.pop())
+    return deadline if notice.deadline_at is None or deadline >= notice.deadline_at else None
 
 
 def question_deadline(notice: Notice, checklist: Checklist | None) -> datetime | None:

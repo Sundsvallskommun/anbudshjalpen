@@ -377,10 +377,26 @@ async def test_insights_of_a_restricted_procedure_wait_for_sista_anbudsdag(
         f"/api/notices/{demo.notice.id}/questions", json={"question": "Vilken försäkring krävs?"}
     )
     demo.notice.deadline_kind = "request"
-    demo.notice.deadline_at = datetime.now(UTC) - timedelta(hours=1)
+    demo.notice.deadline_at = datetime.now(UTC) - timedelta(days=10)
     await db_session.flush()
 
+    # Auto-publication also keeps the per-citation check. Previously persisted, unchecked
+    # dates must keep free text private even if the date the model returned is in the past.
+    checklist = demo_checklist(demo.fragestopp, demo.deadline)
+    tender = next(item for item in checklist.dates if item.kind == "sista_anbudsdag")
+    tender.date = (datetime.now(UTC) - timedelta(days=2)).date()
+    tender.citation.check = "unverified"
+    demo.checklist.approved_at = None
+    demo.checklist.payload = checklist.model_dump(mode="json")
+    await db_session.flush()
     await login(client, "inkopare")
+    [item] = (await client.get("/api/admin/insights")).json()
+    assert (item["question_count"], item["sample_questions"], item["deadline_at"]) == (1, [], None)
+
+    tender.date = demo.deadline
+    tender.citation.check = "moved"
+    demo.checklist.payload = checklist.model_dump(mode="json")
+    await db_session.flush()
     [item] = (await client.get("/api/admin/insights")).json()
     assert item["visible"] is False
     assert item["sample_questions"] == []

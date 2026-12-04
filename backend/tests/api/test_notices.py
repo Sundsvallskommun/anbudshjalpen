@@ -6,13 +6,12 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from fastapi import FastAPI
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from anbudsklar.documents.store import store_document
 from anbudsklar.models import JobRun, MatchRecord, PublishedAnswer, QuestionLog
 from anbudsklar.services.dates import end_of_local_day
+from fastapi import FastAPI
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from .factories import (
     Demo,
@@ -89,6 +88,20 @@ async def test_companies_only_see_published_checklists_and_buyers_see_the_latest
     buyer = (await client.get(url)).json()
     assert buyer["checklist"]["id"] == str(draft.id)
     assert buyer["checklist_status"] == "draft"
+
+
+async def test_review_note_is_only_in_the_administrative_response(
+    client: httpx.AsyncClient, db_session: AsyncSession, demo: Demo
+) -> None:
+    demo.checklist.reviewer_note = "Intern anteckning i testet"
+    await db_session.flush()
+    for role in (None, "foretagare", "inkopare"):
+        if role:
+            await login(client, role)
+        notice = (await client.get(f"/api/notices/{demo.notice.id}")).json()
+        assert "reviewer_note" not in notice["checklist"]
+    review = await client.get(f"/api/admin/checklists/{demo.checklist.id}")
+    assert review.json()["reviewer_note"] == demo.checklist.reviewer_note
 
 
 async def test_detail_without_published_checklist(

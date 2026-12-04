@@ -284,8 +284,7 @@ class VerificationSummary(ApiModel):
     read: ReadSummary | None = None
 
 
-class ChecklistView(ApiModel):
-    revision: int
+class NoticeChecklistView(ApiModel):
     id: uuid.UUID
     notice_id: uuid.UUID
     document_id: uuid.UUID
@@ -297,9 +296,15 @@ class ChecklistView(ApiModel):
     published_at: datetime | None
     # Inköp approved it. False for a checklist published without review (decision 0011).
     reviewed: bool
-    reviewer_note: str | None
     verification: VerificationSummary
     checklist: Checklist
+
+
+class ChecklistView(NoticeChecklistView):
+    """Buyer-only details for the administrative review endpoints."""
+
+    revision: int
+    reviewer_note: str | None
 
 
 class MatchView(ApiModel):
@@ -355,7 +360,7 @@ class NoticeDetail(NoticeSummary):
     historical_documents: list[DocumentInfo] = Field(default_factory=list)  # metadata for older citations
     # Files the source lists that were not read in, so the list above is never taken for all of them.
     unread_files: list[UnreadFile] = Field(default_factory=list)
-    checklist: ChecklistView | None  # companies only see published checklists
+    checklist: NoticeChecklistView | None  # companies only see published checklists
     # Where a checklist on its way is; None when none is coming, so a page never promises a
     # checklist that the worker will not make (decision 0019).
     checklist_progress: ChecklistProgress | None = None
