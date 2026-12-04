@@ -1021,6 +1021,10 @@ async def test_removed_source_files_leave_active_material_but_old_citations_stil
     assert attachment["Filename"] not in remaining
     assert {"Bilagor.zip › A.txt", "Bilagor.zip › B.txt", uploaded.filename} <= remaining
 
+    zipped.mock(return_value=httpx.Response(200, content=b"Ofullstandig ZIP-fil"))
+    await ingest_eavrop(db_session, client, api_settings, now=NOW, request_interval=0)
+    assert {doc.filename for doc in await current_documents(db_session, notice.id)} == remaining
+
     zipped.mock(return_value=httpx.Response(200, content=_archive({"B.txt": b"Prisdel"})))
     await ingest_eavrop(db_session, client, api_settings, now=NOW, request_interval=0)
     assert {doc.filename for doc in await current_documents(db_session, notice.id)} == {
