@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -84,6 +86,23 @@ async def test_turning_the_review_off_publishes_what_waits_and_what_comes(
     assert (await interpret_document(db_session, HeuristicEngine(), later_document.id)).status == "draft"
     await db_session.refresh(draft)
     assert draft.status == "published"
+
+
+async def test_turning_review_off_preserves_a_newer_publication(
+    client: httpx.AsyncClient, db_session: AsyncSession, demo: Demo
+) -> None:
+    older = await add_checklist(db_session, demo.notice, demo.document, demo_checklist(demo), status="draft")
+    older.created_at = demo.checklist.created_at - timedelta(days=1)
+    await db_session.flush()
+    await login(client, "inkopare")
+
+    response = await client.put("/api/admin/settings", json={"review_required": False})
+    assert response.json()["published_now"] == 0
+    await db_session.refresh(older)
+    assert older.status == "draft"
+    await client.post("/api/session/logout")
+    detail = (await client.get(f"/api/notices/{demo.notice.id}")).json()
+    assert detail["checklist"]["id"] == str(demo.checklist.id)
 
 
 def demo_checklist(demo: Demo):

@@ -23,7 +23,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import NamedTuple
 
-from sqlalchemy import and_, exists, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.ai.engine import AiEngine, EngineError, EngineOutputError
@@ -663,23 +663,35 @@ async def publish_pending(session: AsyncSession) -> int:
     Rejected and withdrawn checklists stay as they are; inköp said no to those.
     """
 
-    rows = await session.scalars(
-        select(ChecklistRecord)
-        .where(ChecklistRecord.status.in_([DRAFT, APPROVED]))
-        .order_by(ChecklistRecord.notice_id, ChecklistRecord.created_at.desc(), ChecklistRecord.id)
+    # As in the review queue, a rejected version does not replace an earlier one.
+    published_at = utcnow()
+    ranked = (
+        select(
+            ChecklistRecord.id,
+            func.row_number()
+            .over(
+                partition_by=ChecklistRecord.notice_id,
+                order_by=(ChecklistRecord.created_at.desc(), ChecklistRecord.id),
+            )
+            .label("position"),
+        )
+        .where(ChecklistRecord.status != REJECTED)
+        .subquery()
     )
-    published = 0
-    seen: set[uuid.UUID] = set()
-    for record in rows:
-        if record.notice_id in seen:
-            continue
-        seen.add(record.notice_id)
+    latest = select(ranked.c.id).where(ranked.c.position == 1)
+    pending = list(
+        await session.scalars(
+            select(ChecklistRecord)
+            .where(ChecklistRecord.id.in_(latest), ChecklistRecord.status.in_([DRAFT, APPROVED]))
+            .with_for_update()
+        )
+    )
+    for record in pending:
         record.status = PUBLISHED
-        record.published_at = utcnow()
-        published += 1
+        record.published_at = published_at
     await session.flush()
-    await reschedule_for_notices(session, sorted(seen), utcnow())
-    return published
+    await reschedule_for_notices(session, [record.notice_id for record in pending], published_at)
+    return len(pending)
 
 
 async def reopen_checklist(session: AsyncSession, checklist_id: uuid.UUID) -> ChecklistRecord:
