@@ -27,9 +27,12 @@ _DESCRIPTIONS = {
 
 
 async def persona_user(session: AsyncSession, role: Role) -> User:
-    user = await session.scalar(
-        select(User).where(User.role == role).order_by(User.created_at, User.email).limit(1)
-    )
+    candidates = select(User).where(User.role == role)
+    if role == ROLE_COMPANY:
+        candidates = candidates.join(Company, User.company_id == Company.id).where(
+            Company.is_fictitious, ~Company.is_lab
+        )
+    user = await session.scalar(candidates.order_by(User.created_at, User.email).limit(1))
     if user is None:
         raise NotFoundError("Demoanvändaren finns inte. Lägg in demodata med `anbudsklar seed`.")
     return user

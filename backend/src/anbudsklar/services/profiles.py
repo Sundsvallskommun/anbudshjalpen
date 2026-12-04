@@ -69,8 +69,22 @@ async def company_view(session: AsyncSession, company: Company) -> CompanyView:
     )
 
 
+LAB_PROFILE_MESSAGE = "I testföretaget kan ni spara en verksamhetsbeskrivning och välja CPV-koder."
+
+
+def _outside_lab_profile(company: Company, update: CompanyUpdate) -> bool:
+    """Only the activity description and its CPV classification belong in a shared workshop profile."""
+    return company.is_lab and (
+        bool(update.municipalities or update.certifications or update.insurance or update.public_references)
+        or update.employees is not None
+        or update.annual_turnover_sek is not None
+    )
+
+
 async def update_profile(session: AsyncSession, viewer: Viewer, update: CompanyUpdate) -> CompanyView:
     company = await get_company(session, viewer)
+    if _outside_lab_profile(company, update):
+        raise InvalidInputError(LAB_PROFILE_MESSAGE)
     codes = normalize_cpv_codes(update.cpv_codes)
     unknown = sorted(set(codes) - set(await cpv_labels(session, codes)))
     if unknown:
@@ -231,11 +245,15 @@ async def chat_update(
         )
 
     if change.needs_clarification:
-        return view(False, change.reply, [], None)
+        return view(False, LAB_PROFILE_MESSAGE if company.is_lab else change.reply, [], None)
     all_labels = {**labels, **{candidate.code: candidate.label for candidate in candidates}}
     update, changes = apply_change(company, change, candidates, all_labels)
+    if _outside_lab_profile(company, update):
+        return view(False, LAB_PROFILE_MESSAGE, [], None)
     if not changes:
-        return view(False, change.reply or NOTHING_TO_CHANGE, [], None)
+        return view(
+            False, LAB_PROFILE_MESSAGE if company.is_lab else change.reply or NOTHING_TO_CHANGE, [], None
+        )
     saved = await update_profile(session, viewer, update)
     tools.append(tool_use("spara_profil"))
     return view(True, change.reply, changes, saved)

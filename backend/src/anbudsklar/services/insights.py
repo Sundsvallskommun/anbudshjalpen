@@ -49,7 +49,7 @@ async def list_insights(session: AsyncSession, now: datetime) -> list[InsightIte
             (
                 await session.scalars(
                     select(QuestionLog.question)
-                    .where(QuestionLog.notice_id == notice.id)
+                    .where(QuestionLog.notice_id == notice.id, QuestionLog.question.is_not(None))
                     .order_by(QuestionLog.created_at.desc())
                     .limit(SAMPLE_QUESTIONS)
                 )
@@ -65,7 +65,7 @@ async def list_insights(session: AsyncSession, now: datetime) -> list[InsightIte
                 question_count=total,
                 not_in_document_count=not_found,
                 formal_question_suggestions=formal,
-                sample_questions=list(samples),
+                sample_questions=[question for question in samples if question is not None],
                 visible=visible,
             )
         )

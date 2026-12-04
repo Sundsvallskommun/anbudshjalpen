@@ -83,7 +83,7 @@ export function exportHref(place: AskPlace): string {
 /** The line under the title: the notice on its page, else what the panel answers about everywhere else. */
 function subtitleOf(ai: AskAiApi): string {
   if (ai.notice) return ai.notice.title;
-  return ai.canEditProfile ? RULES_AND_PROFILE_SUBJECT : RULES_SUBJECT;
+  return ai.profileKind ? RULES_AND_PROFILE_SUBJECT : RULES_SUBJECT;
 }
 
 /**
@@ -174,13 +174,15 @@ function Thread({ ai }: { ai: AskAiApi }) {
 /** What the answers rest on, before the first question: by where the reader is, and who they are. */
 function introOf(ai: AskAiApi): string {
   const lead = ai.notice ? questionIntro(ai.notice.question_deadline) : RULES_INTRO;
-  return ai.canEditProfile ? `${lead} ${PROFILE_INTRO}` : lead;
+  if (ai.profileKind === "lab") return `${lead} Här kan ni ändra testföretagets beskrivning och CPV-koder.`;
+  return ai.profileKind ? `${lead} ${PROFILE_INTRO}` : lead;
 }
 
 /** Questions to ask with one press: about the documents on a notice page, the rules elsewhere, and a change when signed in. */
 function examplesOf(ai: AskAiApi): readonly string[] {
   const questions = ai.notice ? [...NOTICE_EXAMPLES, RULES_EXAMPLE_ON_NOTICE] : RULES_EXAMPLES;
-  return ai.canEditProfile ? [...questions, ...PROFILE_EXAMPLES] : questions;
+  if (ai.profileKind === "lab") return [...questions, "Lägg till fasadmålning i vår profil"];
+  return ai.profileKind ? [...questions, ...PROFILE_EXAMPLES] : questions;
 }
 
 /**

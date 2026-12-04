@@ -18,7 +18,7 @@ function ProfileContent() {
     <VStack gap={6}>
       {lab && <LabBanner lab={lab} />}
       <ProfileSummary profile={profile.data} />
-      <ProfileForm profile={profile.data} />
+      <ProfileForm key={profile.data.id} profile={profile.data} isLab={lab !== null} />
     </VStack>
   );
 }

@@ -36,7 +36,7 @@ export interface AskAiApi {
   /** The notice of the page the reader is on, if any: its documents are then a subject the backend can pick. */
   notice: NoticeDetail | null;
   /** Whether the profile is a subject too: the reader is signed in as a company (decision 0025). */
-  canEditProfile: boolean;
+  profileKind: "demo" | "lab" | null;
   /** The conversation at the current place, oldest first. */
   turns: readonly Turn[];
   conversations: Conversations;
@@ -86,7 +86,7 @@ export function AskAiProvider({ children }: { children: ReactNode }) {
   const nextId = useRef<number | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const send = useAsk();
-  const canEditProfile = user?.role === "foretagare" && user.company !== null;
+  const profileKind = user?.role === "foretagare" && user.company ? (user.lab ? "lab" : "demo") : null;
 
   useEffect(() => {
     if (owner !== null) saveConversations(owner, conversations);
@@ -193,7 +193,7 @@ export function AskAiProvider({ children }: { children: ReactNode }) {
       isWelcoming,
       place,
       notice,
-      canEditProfile,
+      profileKind,
       turns,
       conversations,
       draft,
@@ -209,7 +209,7 @@ export function AskAiProvider({ children }: { children: ReactNode }) {
       openerRef,
       setNotice: setNoticeState,
     }),
-    [isOpen, isWelcoming, place, notice, canEditProfile, turns, conversations, draft, focusField, open, close, toggle, ask, retry, clear],
+    [isOpen, isWelcoming, place, notice, profileKind, turns, conversations, draft, focusField, open, close, toggle, ask, retry, clear],
   );
 
   return <AskAiContext value={api}>{children}</AskAiContext>;

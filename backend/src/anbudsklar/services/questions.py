@@ -6,6 +6,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime
 
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.ai.engine import AiEngine, QuestionTurn
@@ -14,7 +15,7 @@ from anbudsklar.contracts import Checklist, Task
 from anbudsklar.documents.bundle import PageRef, build_document_set
 from anbudsklar.documents.citations import verify_answer
 from anbudsklar.documents.store import current_documents, current_version, load_paged_documents
-from anbudsklar.models import Document, Notice, QuestionLog
+from anbudsklar.models import Company, Document, Notice, QuestionLog
 from anbudsklar.search.checklists import checklist_payload
 from anbudsklar.search.queries import search_document
 from anbudsklar.services.access import Viewer
@@ -89,7 +90,7 @@ async def ask_question(
     tools += engine_tools(run)
 
     payload = checklist_payload(checklist) if checklist else None
-    if not viewer.is_buyer and _tender_period_running(notice, payload, utcnow()):
+    if await _can_log_question(session, viewer, notice, payload, utcnow()):
         session.add(
             QuestionLog(
                 notice_id=notice.id,
@@ -130,6 +131,18 @@ def bounded_history(turns: Sequence[QuestionTurnIn]) -> list[QuestionTurn]:
     return kept[::-1]
 
 
-def _tender_period_running(notice: Notice, checklist: Checklist | None, now: datetime) -> bool:
+async def _can_log_question(
+    session: AsyncSession, viewer: Viewer, notice: Notice, checklist: Checklist | None, now: datetime
+) -> bool:
+    """Decide at write time: a slow AI answer may finish after a deadline or a lab purge."""
     deadline = tender_deadline(notice, checklist)
-    return deadline is None or deadline > now
+    if viewer.is_buyer or (deadline is not None and deadline <= now):
+        return False
+    if viewer.company_id is None:
+        return True
+    owner = await session.scalar(
+        select(Company.id)
+        .where(Company.id == viewer.company_id, or_(~Company.is_lab, Company.expires_at > now))
+        .with_for_update(read=True, key_share=True)
+    )
+    return owner is not None

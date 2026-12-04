@@ -174,7 +174,10 @@ publicerade.
   använder en `sk_`-nyckel som ägs av ett servicekonto och bara gäller det spacet, och raderar varje session efter
   anropet.
 - MCP-servern lämnar bara ut offentliga data och publicerade checklistor.
-- PoC:n innehåller bara påhittade företag och personer ([beslut 0007](decisions/0007-poc-login-persona-picker.md)).
+- Demopersonerna hör till fiktiva företag eller inköp. I labbet delar deltagarna tillgång till testföretagens namn,
+  verksamhetsbeskrivningar och valda CPV-koder. Labbets egna sessioner upphör vid utgångstiden eller när labbet stängs.
+  Gallringen tar också bort företagets frågetexter och behåller antal och svarskategorier i inköps statistik
+  ([beslut 0007](decisions/0007-poc-login-persona-picker.md), [beslut 0010](decisions/0010-labblage-egna-foretag.md)).
 
 ## Säkerhet i webbappen
 

@@ -58,7 +58,7 @@ function useSavedToast() {
  * about, each on its own card. Nothing is saved until "Spara profilen"; while anything is unsaved the save row stays
  * in view. The save assesses the matches anew, and the toast says how many seem to fit now.
  */
-export function ProfileForm({ profile }: { profile: CompanyView }) {
+export function ProfileForm({ profile, isLab }: { profile: CompanyView; isLab: boolean }) {
   const [draft, setDraft] = useState<ProfileDraft>(() => draftFromProfile(profile));
   const [needsDescription, setNeedsDescription] = useState(false);
   const save = useUpdateProfile();
@@ -116,7 +116,7 @@ export function ProfileForm({ profile }: { profile: CompanyView }) {
           divisions={profile.cpv_divisions}
           onDescriptionNeeded={askForDescription}
         />
-        <CompanyFacts draft={draft} errors={errors} onChange={change} />
+        {!isLab && <CompanyFacts draft={draft} errors={errors} onChange={change} />}
         {save.isError && <ErrorNotice title="Profilen kunde inte sparas" error={save.error} />}
         {/* A direct child of the form's stack, so that it can stick anywhere along the form. */}
         <SaveBar hasUnsavedChanges={unsaved} isSaving={save.isPending} onSave={submit} onDiscard={discard} />

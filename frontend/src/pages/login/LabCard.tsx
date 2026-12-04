@@ -11,7 +11,7 @@ import { useCreateLabCompany } from "../../api/queries";
 import { ErrorNotice } from "../../components/states";
 
 /** Said wherever a lab company is created or shown: the lab holds a company's own words, nothing else. */
-export const LAB_WARNING = "Skriv inga personuppgifter och inget som är hemligt. Testföretaget raderas efter 30 dagar.";
+export const LAB_WARNING = "Alla som har workshopens accesskod kan öppna profilen. Skriv inga personuppgifter och inget som är hemligt.";
 
 /**
  * Lab mode (decision 0010): a workshop participant creates a company of their own (the service's access code has
@@ -38,7 +38,7 @@ export function LabCard({ onCreated }: { onCreated: () => void }) {
               Prova med ditt eget företag
             </Heading>
             <Text color="secondary">
-              Beskriv vad ni gör, så ser du vilka upphandlingar som verkar passa er. {LAB_WARNING}
+              Beskriv vad ni gör, så ser du vilka upphandlingar som verkar passa er. {LAB_WARNING} På profilsidan ser du när företaget raderas.
             </Text>
           </VStack>
           <FormLayout>
