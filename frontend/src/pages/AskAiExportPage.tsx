@@ -213,8 +213,12 @@ function appliesOf(turns: readonly Turn[]): string {
   const subjects = new Set(turns.map(subjectOf));
   const parts: string[] = [];
   if (subjects.has("underlag")) parts.push("Det är alltid förfrågningsunderlaget som gäller.");
-  if (subjects.has("regler") || parts.length === 0) parts.push("Det är alltid lagtexten som gäller.");
-  if (subjects.has("profil")) parts.push("Ändringarna är sparade i profilen och går att ändra på profilsidan.");
+  if (subjects.has("regler") || subjects.size === 0) parts.push("Det är alltid lagtexten som gäller.");
+  if (subjects.has("profil")) {
+    parts.push(turns.some((turn) => turn.profile?.applied)
+      ? "Ändringarna är sparade i profilen och går att ändra på profilsidan."
+      : "Uppgifterna kommer från er företagsprofil.");
+  }
   return parts.join(" ");
 }
 

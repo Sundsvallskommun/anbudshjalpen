@@ -147,10 +147,84 @@ def _named_codes(message: str, codes: Sequence[tuple[str, str]]) -> list[str]:
     return [code for _, code in kept] or _matching_codes(message, codes, 1)
 
 
+# A question can still belong to the profile subject. Only an explicit request in question
+# form ("kan du ändra ...?") has the same write intent as a statement of new company facts.
+_QUESTION = re.compile(
+    r"\?|^(?:vad|vilka|vilken|vilket|hur|när|var|varför|vem|måste|ska|får|kan|behöver|finns|är|har|gäller|"
+    r"stämmer|räcker|krävs|går|visa|berätta|uppge|läs|kontrollera|kolla|svara|skriv ut|"
+    r"(?:jag|vi) (?:undrar|vill veta)|om vi|tänk om)\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_CHANGE = re.compile(
+    r"^(?:(?:kan|skulle|vill) (?:du|ni) (?:kunna )?)?(?:lägg(?:a)? till|ta bort|ändra|uppdatera|"
+    r"byt(?:a)?|stryk(?:a)?|sätt(?:a)?|skriv(?:a)? in|spar(?:a|ar))\b",
+    re.IGNORECASE,
+)
+_OWN_PROFILE = re.compile(r"\b(?:vår|min|företagets) profil\b|\b(?:har|är|omsätter) vi\b", re.IGNORECASE)
+_PROFILE_FIELDS = {
+    "employees": re.compile(r"anställd|medarbetar|personal|personer", re.IGNORECASE),
+    "annual_turnover_sek": re.compile(r"omsätt", re.IGNORECASE),
+    "municipalities": re.compile(r"kommun|verksamhetsort|verksamma", re.IGNORECASE),
+    "certifications": re.compile(r"certifi|\biso\b", re.IGNORECASE),
+    "insurance": _INSURANCE,
+    "public_references": re.compile(r"referens|uppdrag", re.IGNORECASE),
+    "cpv": re.compile(r"\bcpv", re.IGNORECASE),
+    "description": re.compile(r"beskrivning", re.IGNORECASE),
+}
+
+
+def is_read_question(message: str) -> bool:
+    text = message.strip()
+    return _QUESTION.search(text) is not None and _EXPLICIT_CHANGE.search(text) is None
+
+
+def asks_about_stored_profile(message: str) -> bool:
+    """A reference to our own stored fact, as opposed to a question about a procurement's requirements."""
+    return (
+        is_read_question(message)
+        and _OWN_PROFILE.search(message) is not None
+        and any(words.search(message) for words in _PROFILE_FIELDS.values())
+    )
+
+
+def profile_read_reply(profile: CompanyProfile, message: str) -> ProfileChange | None:
+    """Answer from saved facts. A value mentioned in a question is never evidence for changing it."""
+    if not is_read_question(message):
+        return None
+    facts: dict[str, str | int | None] = {
+        "employees": profile.employees,
+        "annual_turnover_sek": f"{profile.annual_turnover_sek:,} kr".replace(",", " ")
+        if profile.annual_turnover_sek is not None
+        else None,
+        "municipalities": _listing(profile.municipalities),
+        "certifications": _listing(profile.certifications),
+        "insurance": profile.insurance,
+        "public_references": profile.public_references,
+        "cpv": _listing([f"{code} {profile.cpv_labels.get(code, '')}".strip() for code in profile.cpv_codes]),
+        "description": profile.description,
+    }
+    answers: list[str] = []
+    for field, words in _PROFILE_FIELDS.items():
+        if words.search(message):
+            value = facts[field]
+            label = _LABELS[field]
+            if value is None or value == "":
+                answers.append(f"Profilen saknar uppgift om {label}.")
+            else:
+                heading = label[0].upper() + label[1:]
+                answers.append(f"{heading} i er profil är {str(value).rstrip('.')}.")
+    if answers:
+        return ProfileChange(reply=" ".join(answers))
+    return ProfileChange(reply=CLARIFICATION, needs_clarification=True)
+
+
 def read_profile_change(
     profile: CompanyProfile, candidates: Sequence[CpvCandidate], message: str
 ) -> ProfileChange:
     """What the message changes, by the patterns above; a question when none applies."""
+
+    if (reply := profile_read_reply(profile, message)) is not None:
+        return reply
 
     changed: list[str] = []
     change: dict[str, object] = {}

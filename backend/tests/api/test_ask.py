@@ -97,6 +97,32 @@ async def test_a_signed_in_company_changes_its_profile_by_writing_to_the_panel(
     ]
 
 
+async def test_reading_a_profile_fact_and_correcting_it_in_the_same_conversation(
+    client: httpx.AsyncClient, db_session: AsyncSession, demo: Demo
+) -> None:
+    await add_cpv_codes(db_session, {"45442100": "Målning"})
+    demo.company.employees = 12
+    await db_session.flush()
+    await login(client, "foretagare")
+    history = [{"subject": "profil", "question": "Vi har tolv anställda.", "answer": "Profilen är sparad."}]
+    question = "Har vi 20 anställda?"
+    read = (await client.post(ASK, json={"question": question, "history": history})).json()
+    assert read["subject"] == "profil"
+    answer = read["profile"]
+    assert answer["reply"] == "Antal anställda i er profil är 12."
+    assert (answer["applied"], answer["changes"], answer["fitting_notices"]) == (False, [], None)
+    assert [tool["name"] for tool in answer["tools"]] == ["valj_amne", "hamta_profil"]
+    assert (await client.get("/api/profile")).json()["employees"] == 12
+
+    history.append({"subject": "profil", "question": question, "answer": answer["reply"]})
+    correction = (
+        await client.post(ASK, json={"question": "Vi har numera 20 anställda.", "history": history})
+    ).json()
+    assert correction["profile"]["applied"]
+    assert [item["field"] for item in correction["profile"]["changes"]] == ["employees"]
+    assert (await client.get("/api/profile")).json()["employees"] == 20
+
+
 async def test_a_buyer_has_no_profile_to_change(client: httpx.AsyncClient, demo: Demo) -> None:
     await login(client, "inkopare")
     body = (await client.post(ASK, json={"question": "Vi har numera tolv anställda"})).json()

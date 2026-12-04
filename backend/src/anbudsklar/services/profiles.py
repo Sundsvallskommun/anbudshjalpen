@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.ai.engine import AiEngine, EngineRun
+from anbudsklar.ai.profile_rules import profile_read_reply
 from anbudsklar.api.schemas import (
     CompanyUpdate,
     CompanyView,
@@ -222,6 +223,14 @@ async def chat_update(
     company = await get_company(session, viewer)
     labels = await cpv_labels(session, company.cpv_codes or [])
     profile = company_profile(company, labels)
+    if (read := profile_read_reply(profile, request.message)) is not None:
+        return ProfileChatView(
+            reply=LAB_PROFILE_MESSAGE if company.is_lab and read.needs_clarification else read.reply,
+            applied=False,
+            profile=None,
+            engine="heuristic",
+            tools=[tool_use("hamta_profil")],
+        )
     candidates = await _candidates(session, request.message)
     found = _counted(len(candidates), "kandidat", "kandidater")
     tools = [tool_use("hamta_profil"), tool_use("sok_cpv", found)]
