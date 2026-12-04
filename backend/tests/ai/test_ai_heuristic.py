@@ -168,14 +168,15 @@ async def test_review_draft_flags_missing_proof_and_missing_requirements() -> No
         "Vi har en ansvarsförsäkring om 5 000 000 kronor.\n"
         "Prisbilagan är ifylld och bifogas som bilaga 1."
     ]
+    checklist = _checklist()
     review, _ = await HeuristicEngine().review_draft(
-        _checklist(), PagedDocument(filename="utkast.pdf", pages=draft_pages)
+        checklist, PagedDocument(filename="utkast.pdf", pages=draft_pages)
     )
     status = {check.requirement_id: check.status for check in review.checks}
     assert status == {"K1": "obevisat", "K2": "saknas", "K3": "uppfyllt"}
     attachments = {check.name: check.status for check in review.attachments}
     assert attachments == {"Bilaga 3 Referensblankett": "saknas", "Prisbilaga": "oklart"}
-    verified = verify_review(review, draft_pages)
+    verified = verify_review(review, draft_pages, [requirement.id for requirement in checklist.requirements])
     assert all(check.draft_check == "verified" for check in verified.checks if check.draft_quote)
     assert review.summary.startswith("I utkastet ser 1 av 3 krav bra ut.")
     assert_plain_text(review.summary)
