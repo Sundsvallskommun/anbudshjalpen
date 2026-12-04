@@ -14,7 +14,7 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from anbudsklar.lou_refs import lou_reference, lou_url
+from anbudsklar.lou_refs import lou_reference, lou_url, parse_lou_reference
 from anbudsklar.mcp.context import ToolContext
 from anbudsklar.mcp.output import Content, count, fit_blocks, fit_lines, resource_block, text_block
 from anbudsklar.mcp.reads import cpv_labels
@@ -26,7 +26,6 @@ from anbudsklar.search.queries import (
     get_lou_section,
     get_policy_section,
     list_policy_documents,
-    parse_lou_reference,
     search_cpv,
     search_lou,
     search_policy_sections,

@@ -199,6 +199,9 @@ e-Avrop.
 | Med Eneo | Assistenten har vägledningar från Upphandlingsmyndigheten och sundsvall.se som kunskap, och hämtar LOU via MCP-verktygen `sok_lou` och `hamta_paragraf` och kommunens styrdokument via `sok_styrdokument` och `hamta_avsnitt`. Modellen väljer verktyg efter frågan; beskrivningarna säger när vart och ett passar. Följdfrågor går i samma session, men bara från webbläsaren som startade samtalet. Ett `session_id` som inte är ett UUID ger 422, och ett som appen inte gav just den webbläsaren startar ett nytt samtal, se [Eneo-integration](eneo-integration.md#så-anropar-appen-en-assistent) |
 | Med andra motorer | Appen söker själv i LOU och i kommunens styrdokument (`search_rule_texts`) och skickar de fem bästa träffarna som sammanhang. Träffarna rangordnas tillsammans: först det en hänvisning namnger, sedan avsnitt med alla frågans ord, sedan avsnitt med något av dem, sist trigramträffar; lagen går före vid lika. Testet `test_the_question_decides_which_source_answers_first` visar valet för fjorton frågor |
 
+För motorn `openai` bygger appen källkort av de sökträffar som svaret hänvisar till. Den jämför hela avsnittsnumret för ett
+styrdokument och både kapitel och paragraf för LOU, inklusive bokstäver som i ”19 a kap. 3 a §”.
+
 Svaret gäller inte ett visst underlag. Källorna pekar på lagparagrafer, avsnitt i kommunens styrdokument och
 webbsidor, inte på sidor. Lagen och styrdokumenten är två slags källor: lagen binder leverantören, styrdokumenten
 kommunens egna beställare. Prompten säger att svaret ska ange vilket slag källan är, använda båda när frågan gäller ett

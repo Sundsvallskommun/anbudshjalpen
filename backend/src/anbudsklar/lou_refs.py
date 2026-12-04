@@ -3,10 +3,57 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 
 LOU_HTML_URL = "https://data.riksdagen.se/dokument/sfs-2016-1145.html"
 EXCERPT_CHARS = 400
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-ZÅÄÖ])")
+_CHAPTER_REFERENCE = re.compile(
+    r"(?<![\w.])(?P<chapter>\d{1,2})\s*(?P<letter>[a-z])?\s*kap\.?"
+    r"\s*(?P<section>\d{1,3})\s*(?P<suffix>[a-z])?\s*§",
+    re.IGNORECASE,
+)
+_COLON_REFERENCE = re.compile(
+    r"^\s*(?:lou\s+)?(?P<chapter>\d{1,2})\s*:\s*(?P<section>\d{1,3})\s*(?P<suffix>[a-z])?\s*$",
+    re.IGNORECASE,
+)
+_CHAPTER = re.compile(r"\s*(\d+)\s*([a-z])?\s*(?:kap\.?)?\s*", re.IGNORECASE)
+_SECTION = re.compile(r"\s*(\d{1,3})\s*([a-z])?\s*§?\s*", re.IGNORECASE)
+
+
+def _number_key(number: str, suffix: str | None) -> str:
+    """The stored spelling of a chapter or section, e.g. '19 a' for '19A'."""
+
+    return f"{int(number)} {suffix.lower()}" if suffix else str(int(number))
+
+
+def parse_lou_section(chapter: str | int, section: str) -> tuple[str, str] | None:
+    """Normalise separate chapter and section inputs for lookup in our copy of the law."""
+
+    chapter_match = _CHAPTER.fullmatch(str(chapter))
+    section_match = _SECTION.fullmatch(section)
+    if chapter_match is None or section_match is None:
+        return None
+    return _number_key(chapter_match[1], chapter_match[2]), _number_key(section_match[1], section_match[2])
+
+
+def lou_references_in(text: str) -> Iterator[tuple[str, str]]:
+    """Every chapter and section written in running text, in reading order."""
+
+    for match in _CHAPTER_REFERENCE.finditer(text):
+        yield _number_key(match["chapter"], match["letter"]), _number_key(match["section"], match["suffix"])
+
+
+def parse_lou_reference(ref: str) -> tuple[str, str] | None:
+    """The first written reference, or a standalone shorthand such as 'LOU 4:2a'."""
+
+    first = next(lou_references_in(ref), None)
+    if first is not None:
+        return first
+    match = _COLON_REFERENCE.fullmatch(ref)
+    if match is None:
+        return None
+    return _number_key(match["chapter"], None), _number_key(match["section"], match["suffix"])
 
 
 def lou_reference(chapter: str | int, section: str) -> str:

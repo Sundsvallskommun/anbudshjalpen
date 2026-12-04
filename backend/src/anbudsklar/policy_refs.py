@@ -26,6 +26,13 @@ def policy_reference(short_title: str, number: str) -> str:
     return f"{short_title} {number}"
 
 
+def cites_policy_section(text: str, name: str, number: str) -> bool:
+    """Match the named section, including 'inköpsstrategins avsnitt 5.2', at its full number."""
+
+    pattern = rf"(?<!\w){re.escape(name)}s?\W{{0,20}}?(?:avsnitt\s*)?{re.escape(number)}(?!\.?\d)"
+    return re.search(pattern, text, re.IGNORECASE) is not None
+
+
 def policy_url(source_url: str, page: int) -> str:
     """The PDF opened at the section's first page; `#page=N` is what the common viewers read."""
 

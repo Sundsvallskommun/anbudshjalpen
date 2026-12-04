@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from anbudsklar.cpv import CPV_CODE, cpv_digits, cpv_prefix
 from anbudsklar.documents.citations import HIGHLIGHT, PageIndex, QuoteMatch, excerpt, match_quote
 from anbudsklar.documents.store import is_current
+from anbudsklar.lou_refs import parse_lou_reference, parse_lou_section
 from anbudsklar.models import (
     CpvCode,
     Document,
@@ -75,16 +76,6 @@ HEADLINE_OPTIONS = (
 _WORD = re.compile(r"\w+")
 _CPV_PARTIAL = re.compile(r"^\d{1,8}$")
 _CPV_QUERY = re.compile(r"^\d{1,8}(?:-\d)?$")
-_LOU_CHAPTER_REFERENCE = re.compile(
-    r"(?<![\w.])(?P<chapter>\d{1,2})(?P<letter>\s*[a-z])?\s*kap\.?"
-    r"\s*(?P<section>\d{1,3})\s*(?P<suffix>[a-z])?\s*§",
-    re.IGNORECASE,
-)
-_LOU_COLON_REFERENCE = re.compile(
-    r"^\s*(?:lou\s+)?(?P<chapter>\d{1,2})\s*:\s*(?P<section>\d{1,3})\s*(?P<suffix>[a-z])?\s*$",
-    re.IGNORECASE,
-)
-_LOU_SECTION = re.compile(r"^\s*(?P<number>\d{1,3})\s*(?P<suffix>[a-z])?\s*§?\s*$", re.IGNORECASE)
 
 
 # --- Shared helpers -------------------------------------------------------------------
@@ -717,46 +708,15 @@ async def find_quote(
 # --- LOU ------------------------------------------------------------------------------
 
 
-def _section_key(number: str, suffix: str | None) -> str:
-    return f"{int(number)} {suffix.lower()}" if suffix else str(int(number))
-
-
-def _chapter_key(number: str, letter: str | None) -> str:
-    """Chapters are stored as text: "4", or "19 a" for lettered chapters."""
-
-    return f"{int(number)} {letter.strip().lower()}" if letter and letter.strip() else str(int(number))
-
-
-def parse_lou_reference(ref: str) -> tuple[str, str] | None:
-    """(chapter, section) from "4 kap. 1 §", "LOU 19 a kap. 2 §", "20:1" or "4:2a".
-
-    The reference may be part of a longer text. Both parts are returned as stored
-    ("19 a", "2 a").
-    """
-
-    match = _LOU_CHAPTER_REFERENCE.search(ref)
-    if match is not None:
-        return (
-            _chapter_key(match["chapter"], match["letter"]),
-            _section_key(match["section"], match["suffix"]),
-        )
-    match = _LOU_COLON_REFERENCE.match(ref)
-    if match is not None:
-        return _chapter_key(match["chapter"], None), _section_key(match["section"], match["suffix"])
-    return None
-
-
 async def get_lou_section(session: AsyncSession, chapter: str | int, section: str) -> LouSection | None:
     """One LOU section; chapter "19 a" or 4, section written "2a", "2 A" or "2 a §"."""
 
-    chapter_match = re.fullmatch(r"\s*(\d+)\s*([a-zA-Z])?\s*(?:kap\.?)?\s*", str(chapter))
-    match = _LOU_SECTION.match(section)
-    if chapter_match is None or match is None:
+    parsed = parse_lou_section(chapter, section)
+    if parsed is None:
         return None
-    chapter_key = _chapter_key(chapter_match[1], chapter_match[2])
-    key = _section_key(match["number"], match["suffix"])
+    chapter_key, section_key = parsed
     return await session.scalar(
-        select(LouSection).where(LouSection.chapter == chapter_key, LouSection.section == key)
+        select(LouSection).where(LouSection.chapter == chapter_key, LouSection.section == section_key)
     )
 
 
