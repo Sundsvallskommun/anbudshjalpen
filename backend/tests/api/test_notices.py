@@ -836,3 +836,13 @@ async def test_the_reading_report_traces_every_file_from_its_source_to_its_text(
     assert by_name["bilaga.txt"]["origin"] == "upload"
     assert by_name["bilaga.txt"]["is_main"] is False
     assert (await client.get(f"/api/notices/{uuid.uuid4()}/reading")).status_code == 404
+
+    # A restoration keeps the stable source id but has no recorded re-publication time.
+    old.superseded_by = None
+    demo.document.superseded_by = old.id
+    await db_session.flush()
+    restored_report = (await client.get(f"/api/notices/{demo.notice.id}/reading")).json()
+    replaced_again = next(
+        item for item in restored_report["documents"] if item["id"] == str(demo.document.id)
+    )
+    assert replaced_again["superseded_by"] == str(old.id) and replaced_again["superseded_at"] is None
