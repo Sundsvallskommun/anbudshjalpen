@@ -384,6 +384,7 @@ export interface DocumentReading {
   superseded_by: Uuid | null;
   /** When that newer file was stored. */
   superseded_at: IsoDateTime | null;
+  withdrawn_at: IsoDateTime | null;
 }
 
 /** What happened to a notice's files, as the demo panel "Så lästes underlaget" shows it. */

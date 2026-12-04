@@ -226,6 +226,7 @@ export const readingReport: ReadingReport = {
       is_main: true,
       superseded_by: null,
       superseded_at: null,
+      withdrawn_at: null,
     },
   ],
   unread_files: [],

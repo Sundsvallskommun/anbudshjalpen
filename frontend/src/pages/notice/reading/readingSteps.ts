@@ -174,12 +174,16 @@ function replacedStep(document: DocumentReading, report: ReadingReport): Reading
 
 function documentGroup(document: DocumentReading, report: ReadingReport): ReadingGroup {
   const replaced = document.superseded_by !== null;
-  const marks = [document.is_main ? MAIN_MARK : null, replaced ? REPLACED_MARK : null].filter(
-    (mark): mark is string => mark !== null,
-  );
+  const marks = [
+    document.is_main ? MAIN_MARK : null,
+    replaced ? REPLACED_MARK : null,
+    document.withdrawn_at ? "Borttagen" : null,
+  ].filter((mark): mark is string => mark !== null);
   const stored = `${storedText(document)} · ${formatLabel(document.mimetype)}, ${formatBytes(document.size_bytes)}`;
   const steps = [step(document.stored_at, stored), ...extractionSteps(document, report)];
-  if (replaced) steps.push(replacedStep(document, report));
+  if (document.withdrawn_at) {
+    steps.push(step(document.withdrawn_at, "e-Avrop tog bort filen från det aktuella underlaget. Äldre källhänvisningar fungerar."));
+  } else if (replaced) steps.push(replacedStep(document, report));
   else steps.push(...roleSteps(document, report));
   return { key: document.id, title: document.filename, marks, steps: ordered(steps) };
 }

@@ -160,6 +160,15 @@ describe("readingSteps", () => {
     expect(groups.at(-1)!.title).toBe(CHECKLIST_TITLE);
   });
 
+  it("marks a withdrawn file as historical material", () => {
+    const file = document({ withdrawn_at: "2026-09-25T13:00:00+02:00", is_main: false });
+    const groups = readingGroups(report({ documents: [file] }), noticeDetail, NOW);
+    expect(groups[1]!.marks).toContain("Borttagen");
+    expect(groups[1]!.steps.map((entry) => entry.text)).toContain(
+      "e-Avrop tog bort filen från det aktuella underlaget. Äldre källhänvisningar fungerar.",
+    );
+  });
+
   it("says where a checklist on its way is, and that none is shown otherwise", () => {
     const progress: ChecklistProgress = { state: "running", attempts: 0, max_attempts: 5, retry_at: null, next_run_at: null, last_run_at: null };
     const coming = readingGroups(readingReport, { ...noticeDetail, checklist: null, checklist_progress: progress }, NOW);

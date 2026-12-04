@@ -70,9 +70,15 @@ def _write_file(directory: Path, digest: str, data: bytes) -> None:
     os.replace(temporary, target)
 
 
-async def _existing(session: AsyncSession, notice_id: uuid.UUID, digest: str) -> Document | None:
+async def _existing(
+    session: AsyncSession, notice_id: uuid.UUID, digest: str, source_filename: str | None
+) -> Document | None:
     return await session.scalar(
-        select(Document).where(Document.notice_id == notice_id, Document.sha256 == digest)
+        select(Document).where(
+            Document.notice_id == notice_id,
+            Document.sha256 == digest,
+            Document.source_filename == source_filename,
+        )
     )
 
 
@@ -86,6 +92,7 @@ async def store_document(
     uploaded_by: uuid.UUID | None = None,
     is_fictitious: bool = False,
     auto_interpret: bool = True,
+    source_filename: str | None = None,
 ) -> Document:
     """Store a document for a notice and index its pages; returns the existing row on re-upload.
 
@@ -94,7 +101,7 @@ async def store_document(
     """
 
     digest = hashlib.sha256(data).hexdigest()
-    existing = await _existing(session, notice_id, digest)
+    existing = await _existing(session, notice_id, digest, source_filename)
     if existing is not None:
         return existing
 
@@ -105,6 +112,7 @@ async def store_document(
     document = Document(
         notice_id=notice_id,
         filename=safe_filename(filename),
+        source_filename=source_filename,
         mimetype=canonical_mimetype,
         sha256=digest,
         size_bytes=len(data),
@@ -123,7 +131,7 @@ async def store_document(
             session.add(document)
     except IntegrityError:
         # A concurrent upload of the same file won the race; use its row.
-        concurrent = await _existing(session, notice_id, digest)
+        concurrent = await _existing(session, notice_id, digest, source_filename)
         if concurrent is None:
             raise
         return concurrent
@@ -146,7 +154,7 @@ def count_empty(pages: Sequence[str]) -> int:
 def is_current() -> ColumnElement[bool]:
     """The condition that keeps the documents a notice has now: not replaced by a newer file."""
 
-    return Document.superseded_by.is_(None)
+    return Document.superseded_by.is_(None) & Document.withdrawn_at.is_(None)
 
 
 async def current_documents(
@@ -165,9 +173,9 @@ async def current_documents(
             .order_by(Document.created_at, Document.filename, Document.id)
         )
     )
-    if main is None:
-        return documents
-    return [main, *(document for document in documents if document.id != main.id)]
+    if main is not None:
+        documents.sort(key=lambda document: document.id != main.id)
+    return documents
 
 
 async def load_paged_document(session: AsyncSession, document_id: uuid.UUID) -> PagedDocument:
@@ -200,6 +208,8 @@ def supersede(old: Document, new: Document) -> None:
     The old row and its pages stay: a checklist interpreted from it still shows its sources.
     """
 
+    new.superseded_by = None
+    new.withdrawn_at = None
     if old.id != new.id:
         old.superseded_by = new.id
 

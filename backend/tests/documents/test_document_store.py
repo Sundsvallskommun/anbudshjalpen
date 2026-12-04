@@ -177,11 +177,11 @@ async def test_concurrent_upload_of_the_same_file_returns_the_winner(
     calls = 0
 
     async def existing_missed_once(
-        session: AsyncSession, notice_id: uuid.UUID, digest: str
+        session: AsyncSession, notice_id: uuid.UUID, digest: str, source_filename: str | None
     ) -> Document | None:
         nonlocal calls
         calls += 1
-        return None if calls == 1 else await real_existing(session, notice_id, digest)
+        return None if calls == 1 else await real_existing(session, notice_id, digest, source_filename)
 
     monkeypatch.setattr(store, "_existing", existing_missed_once)
     loser = await store_document(

@@ -267,6 +267,8 @@ async def interpret_document(
     notice = await session.get(Notice, document.notice_id)
     if notice is None:
         raise NotFoundError("Upphandlingen finns inte.")
+    if document.withdrawn_at is not None or document.superseded_by is not None:
+        raise InvalidInputError("Dokumentet tillhör inte längre det aktuella underlaget.")
     material = await _material(session, notice, document)
 
     answers = await answer_inputs(session, notice.id)
@@ -400,6 +402,11 @@ async def interpret_changed(
             continue
         if main.superseded_by is not None:
             main = await _successor(session, main) or main
+        if main.withdrawn_at is not None or main.superseded_by is not None:
+            current = await current_documents(session, notice_id)
+            if not current:
+                continue
+            main = next((doc for doc in current if doc.auto_interpret), current[0])
         if not _may_try(main, now):
             continue
         try:
@@ -429,9 +436,9 @@ async def _changed_since(session: AsyncSession, record: ChecklistRecord, main: D
 
     if answers_digest(await answer_inputs(session, record.notice_id)) != record.answers_digest:
         return True
-    documents = await current_documents(session, record.notice_id, main=main)
+    documents = await current_documents(session, record.notice_id)
     if record.documents_digest is None:
-        return any(document.id != main.id for document in documents) or main.superseded_by is not None
+        return [document.id for document in documents] != [main.id]
     return documents_digest(documents) != record.documents_digest
 
 
@@ -508,6 +515,8 @@ async def reset_interpretation(session: AsyncSession, document_id: uuid.UUID) ->
     document = await session.get(Document, document_id)
     if document is None:
         raise NotFoundError("Dokumentet finns inte.")
+    if document.withdrawn_at is not None or document.superseded_by is not None:
+        raise ConflictError("Dokumentet tillhör inte längre det aktuella underlaget.")
     if document.page_count == 0:
         raise ConflictError("Dokumentet innehåller ingen text att tolka.")
     document.interpret_attempts = 0
