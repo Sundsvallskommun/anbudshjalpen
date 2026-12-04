@@ -36,14 +36,13 @@ from anbudsklar.ingest.http import ensure_ok, send
 from anbudsklar.ingest.notices import (
     STOCKHOLM,
     NoticeKind,
-    NoticeStatus,
     NoticeValues,
     eavrop_procurement_id,
     save_notice,
-    status_from_deadline,
     unique,
 )
 from anbudsklar.models import Notice
+from anbudsklar.notice_status import NoticeStatus, status_from_deadline
 
 log = logging.getLogger(__name__)
 

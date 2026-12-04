@@ -42,9 +42,9 @@ Kontaktpersoners namn, e-post och telefonnummer i annonser sparas inte.
   efter varandra, så att ett delområde aldrig faller bort ur sökningen, matchningen och det modellen läser.
 - **Status:** en sista dag i framtiden ger `open`, tilldelning ger `awarded`, förhandsannons ger `planned` och resten
   blir `closed`. Hela svaret från TED sparas i `raw`. När sista dagen passerar sparar jobbet `close_expired` `closed`
-  på annonsen inom en kvart, för annonser från alla källor, och API:t visar den som stängd redan från den dagen. Det
-  gäller också sista dag för anbudsansökan: efter den kan inget nytt företag komma med, så annonsen räknas inte längre
-  som öppen och matchas inte.
+  på annonsen inom en kvart, för annonser från alla källor. Redan vid fristen visar REST och MCP annonsen som stängd.
+  Sökfilter, antal per status och köparfilter räknar med samma frist. Det gäller också sista dag för
+  anbudsansökan. Efter den kan inget nytt företag komma med, så annonsen räknas inte längre som öppen och matchas inte.
 - **Referensnummer:** köparens eget nummer för upphandlingen (eForms BT-22, fältet `internal-identifier-proc`) sparas
   som `reference_number`. Det visas efter köparen på upphandlingens sida och i MCP-verktyget
   `hamta_upphandling`. Annonser som e-Avrop har skickat till TED saknar det: den 2026-10-05 gällde det alla 165

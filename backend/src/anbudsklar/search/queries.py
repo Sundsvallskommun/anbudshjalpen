@@ -18,12 +18,24 @@ import re
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from rapidfuzz import fuzz
-from sqlalchemy import ColumnElement, Text, any_, false, func, literal, literal_column, or_, select, true
+from sqlalchemy import (
+    ColumnElement,
+    Text,
+    any_,
+    case,
+    false,
+    func,
+    literal,
+    literal_column,
+    or_,
+    select,
+    true,
+)
 from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,6 +53,7 @@ from anbudsklar.models import (
     PolicySection,
     PublishedAnswer,
 )
+from anbudsklar.notice_status import CLOSED, OPEN
 from anbudsklar.policy_refs import parse_policy_reference
 from anbudsklar.search.types import BuyerCount, NoticeOrder, PageHit, PageText, QuoteCheck
 from anbudsklar.visibility import shown_notices
@@ -258,6 +271,16 @@ async def search_cpv(session: AsyncSession, query: str, limit: int = 20) -> list
 # --- Notices --------------------------------------------------------------------------
 
 
+def expired_open_notices(as_of: datetime) -> ColumnElement[bool]:
+    """The SQL counterpart to effective_status, used by searches, counts and the closing job."""
+
+    return (Notice.status == OPEN) & (Notice.deadline_at <= as_of)
+
+
+def _effective_status_column(as_of: datetime) -> ColumnElement[str]:
+    return case((expired_open_notices(as_of), CLOSED), else_=Notice.status)
+
+
 def _notice_filters(
     *,
     cpv_prefixes: Sequence[str] | None,
@@ -265,12 +288,13 @@ def _notice_filters(
     source: str | None,
     deadline_after: date | datetime | None,
     buyer: str | None = None,
+    as_of: datetime | None = None,
 ) -> list[ColumnElement[bool]]:
     conditions: list[ColumnElement[bool]] = [shown_notices()]
     if cpv_prefixes:
         conditions.append(_cpv_condition(cpv_prefixes))
     if status:
-        conditions.append(Notice.status == status)
+        conditions.append(_effective_status_column(as_of or datetime.now(UTC)) == status)
     if source:
         conditions.append(Notice.source == source)
     if deadline_after is not None:
@@ -344,6 +368,7 @@ async def search_notices(
     deadline_after: date | datetime | None = None,
     buyer: str | None = None,
     order: NoticeOrder | None = None,
+    as_of: datetime | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> tuple[list[Notice], int]:
@@ -362,7 +387,12 @@ async def search_notices(
 
     offset = max(0, offset)
     conditions = _notice_filters(
-        cpv_prefixes=cpv_prefixes, status=status, source=source, deadline_after=deadline_after, buyer=buyer
+        cpv_prefixes=cpv_prefixes,
+        status=status,
+        source=source,
+        deadline_after=deadline_after,
+        buyer=buyer,
+        as_of=as_of,
     )
     query = (text or "").strip()
     applied = notice_order(order, query)
@@ -389,9 +419,11 @@ async def search_notices(
     return await _notice_page(session, [*conditions, similar], similar_order, limit, offset)
 
 
-async def _status_counts(session: AsyncSession, conditions: Sequence[ColumnElement[bool]]) -> dict[str, int]:
+async def _status_counts(
+    session: AsyncSession, conditions: Sequence[ColumnElement[bool]], status_column: ColumnElement[str]
+) -> dict[str, int]:
     rows = await session.execute(
-        select(Notice.status, func.count()).where(*conditions).group_by(Notice.status)
+        select(status_column, func.count()).where(*conditions).group_by(status_column)
     )
     return {status: count for status, count in rows}
 
@@ -405,6 +437,7 @@ async def count_notices_by_status(
     source: str | None = None,
     deadline_after: date | datetime | None = None,
     buyer: str | None = None,
+    as_of: datetime | None = None,
 ) -> tuple[dict[str, int], int]:
     """How many notices `search_notices` gives with each of `statuses`, and with no status.
 
@@ -418,17 +451,18 @@ async def count_notices_by_status(
         cpv_prefixes=cpv_prefixes, status=None, source=source, deadline_after=deadline_after, buyer=buyer
     )
     query = (text or "").strip()
+    status_column = _effective_status_column(as_of or datetime.now(UTC))
     if not query:
-        counts = await _status_counts(session, conditions)
+        counts = await _status_counts(session, conditions, status_column)
         return {status: counts.get(status, 0) for status in statuses}, sum(counts.values())
 
     fulltext, similar = _text_conditions(query)
-    found = await _status_counts(session, [*conditions, fulltext])
+    found = await _status_counts(session, [*conditions, fulltext], status_column)
     per_status = {status: found.get(status, 0) for status in statuses}
     total = sum(found.values())
     if total and all(per_status.values()):
         return per_status, total
-    near = await _status_counts(session, [*conditions, similar])
+    near = await _status_counts(session, [*conditions, similar], status_column)
     return (
         {status: count or near.get(status, 0) for status, count in per_status.items()},
         total or sum(near.values()),

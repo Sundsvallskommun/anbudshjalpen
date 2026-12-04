@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 from mcp.types import CallToolResult
 from mcp_harness import (
@@ -96,6 +96,25 @@ async def test_search_filters_notices_and_points_to_the_next_page(
     assert "… (fler träffar: anropa igen med offset=1)" in texts(first_page)
     assert str(seeded.closed.id) in texts(closed) and str(seeded.notice.id) not in texts(closed)
     assert not nothing.isError and "Inga upphandlingar matchar" in texts(nothing)
+
+
+async def test_a_passed_request_deadline_closes_the_search_and_the_detail_before_the_job_runs(
+    db_session: AsyncSession, seeded: Seeded
+) -> None:
+    seeded.notice.deadline_kind = "request"
+    seeded.notice.deadline_at = datetime.now(UTC) - timedelta(minutes=1)
+    await db_session.flush()
+    notice_id = str(seeded.notice.id)
+
+    async with mcp_client(db_session) as client:
+        opened = await client.call_tool("sok_upphandlingar", {"status": "oppen"})
+        closed = await client.call_tool("sok_upphandlingar", {"status": "avslutad"})
+        details = await client.call_tool("hamta_upphandling", {"upphandling_id": notice_id})
+
+    assert notice_id not in texts(opened)
+    line = next(line for line in texts(closed).splitlines() if notice_id in line)
+    assert "status: avslutad" in line
+    assert "Status: avslutad" in texts(details)
 
 
 async def test_notice_details_list_documents_and_published_checklist(

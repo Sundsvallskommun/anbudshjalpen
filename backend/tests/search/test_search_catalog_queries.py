@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from anbudsklar.models import LouSection, Notice, PolicySection
+from anbudsklar.notice_status import effective_status
 from anbudsklar.search.queries import (
     count_notices_by_status,
     cpv_labels,
@@ -163,6 +164,21 @@ async def test_cpv_prefix_filter(
     rows, total = await search_notices(db_session, cpv_prefixes=prefixes)
     assert _ids(rows, notices) == expected
     assert total == len(expected)
+
+
+async def test_filter_count_and_row_close_at_the_same_instant(
+    db_session: AsyncSession, notices: dict[str, Notice]
+) -> None:
+    notice = notices["malning"]
+    deadline = notice.deadline_at
+    assert deadline is not None
+    for instant, expected in ((deadline - timedelta(microseconds=1), "open"), (deadline, "closed")):
+        rows, _ = await search_notices(db_session, cpv_prefixes=["45442110"], status=expected, as_of=instant)
+        assert [(row.id, effective_status(row, instant)) for row in rows] == [(notice.id, expected)]
+        counts, total = await count_notices_by_status(
+            db_session, ("open", "closed"), cpv_prefixes=["45442110"], as_of=instant
+        )
+        assert counts[expected] == total == 1
 
 
 async def test_status_source_and_deadline_filters(

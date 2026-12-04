@@ -61,17 +61,16 @@ from anbudsklar.ingest.eavrop_qa import (
 from anbudsklar.ingest.http import ensure_ok, send
 from anbudsklar.ingest.notices import (
     STOCKHOLM,
-    NoticeStatus,
     NoticeValues,
     eavrop_procurement_id,
     notices_by_external_id,
     save_notice,
     start_of_day,
-    status_from_deadline,
     unique,
 )
 from anbudsklar.ingest.ted import LOOKBACK_MONTHS, months_before, ted_facts
 from anbudsklar.models import Document, Notice
+from anbudsklar.notice_status import NoticeStatus, status_from_deadline
 
 log = logging.getLogger(__name__)
 

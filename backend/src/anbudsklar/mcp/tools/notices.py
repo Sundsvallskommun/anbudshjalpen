@@ -38,7 +38,9 @@ from anbudsklar.mcp.tools.common import (
     trimmed,
 )
 from anbudsklar.models import Document, Notice
+from anbudsklar.notice_status import OPEN, effective_status
 from anbudsklar.search.queries import count_published_answers, search_notices
+from anbudsklar.services.dates import utcnow
 from anbudsklar.services.upcoming import ANNOUNCE_MONTHS_BEFORE_END, list_upcoming
 
 StatusFilter = Literal["oppen", "planerad", "avslutad", "tilldelad", "alla"]
@@ -108,16 +110,18 @@ def register(server: FastMCP, ctx: ToolContext) -> None:
         offset: Offset = 0,
     ) -> str:
         async with ctx.session() as session:
+            as_of = utcnow()
             notices, total = await search_notices(
                 session,
                 text=fritext,
                 cpv_prefixes=cpv,  # full codes cover their descendants; partial prefixes as typed
                 status=_STATUS_FILTER_TO_DB[status],
+                as_of=as_of,
                 deadline_after=_start_of_day(sista_anbudsdag_efter),
                 limit=limit,
                 offset=offset,
             )
-            return _render_notice_list(notices, total, offset, ctx.budget)
+            return _render_notice_list(notices, total, offset, ctx.budget, as_of)
 
     @server.tool(
         name="hamta_upphandling",
@@ -170,7 +174,7 @@ def _start_of_day(day: date | None) -> datetime | None:
     return datetime.combine(day, time.min, tzinfo=STOCKHOLM) if day else None
 
 
-def _render_notice_list(notices: list[Notice], total: int, offset: int, budget: int) -> str:
+def _render_notice_list(notices: list[Notice], total: int, offset: int, budget: int, as_of: datetime) -> str:
     if not notices:
         if total and offset >= total:
             return f"Det finns bara {count(total, 'träff', 'träffar')}. Anropa igen med offset=0.\n"
@@ -178,7 +182,7 @@ def _render_notice_list(notices: list[Notice], total: int, offset: int, budget: 
             "Inga upphandlingar matchar sökningen. Prova färre eller andra sökord, ett kortare CPV-prefix "
             "eller status=alla.\n"
         )
-    lines = [_notice_line(notice) for notice in notices]
+    lines = [_notice_line(notice, as_of) for notice in notices]
     shown = fit_lines(lines, budget)
     last = offset + shown
     parts = [
@@ -196,18 +200,19 @@ def _deadline_label(notice: Notice) -> str:
     return DEADLINE_LABELS[deadline_kind(notice.deadline_kind)]
 
 
-def _status_label(notice: Notice) -> str:
-    if notice.status == "open" and deadline_kind(notice.deadline_kind) == "request":
+def _status_label(notice: Notice, as_of: datetime) -> str:
+    status = effective_status(notice, as_of)
+    if status == OPEN and deadline_kind(notice.deadline_kind) == "request":
         return OPEN_FOR_REQUESTS_LABEL
-    return NOTICE_STATUS_LABELS.get(notice.status, notice.status)
+    return NOTICE_STATUS_LABELS.get(status, status)
 
 
-def _notice_line(notice: Notice) -> str:
+def _notice_line(notice: Notice, as_of: datetime) -> str:
     fields = [
         f"upphandling_id: {notice.id}",
         notice.title,
         f"köpare: {notice.buyer or MISSING}",
-        f"status: {_status_label(notice)}",
+        f"status: {_status_label(notice, as_of)}",
         f"{_deadline_label(notice).lower()}: {format_datetime(notice.deadline_at)}",
         f"CPV: {', '.join(notice.cpv_codes) or MISSING}",
     ]
@@ -234,7 +239,7 @@ def _render_notice(
     if notice.reference_number:
         lines.append(f"Referensnummer: {notice.reference_number}")  # as the buyer and e-Avrop name it
     lines += [
-        f"Status: {_status_label(notice)}",
+        f"Status: {_status_label(notice, utcnow())}",
         f"Förfarande: {notice.procedure or MISSING}",
         f"Publicerad: {format_datetime(notice.published_at)}",
         f"{_deadline_label(notice)}: {format_datetime(notice.deadline_at)}",

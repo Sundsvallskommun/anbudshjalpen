@@ -25,11 +25,11 @@ from anbudsklar.contracts import (
     RulesAnswer,
     Subject,
 )
+from anbudsklar.notice_status import NoticeStatus
 from anbudsklar.search.types import NoticeOrder
 
 Role = Literal["foretagare", "inkopare"]
 ChecklistStatus = Literal["none", "draft", "approved", "published", "rejected"]
-NoticeStatus = Literal["open", "closed", "awarded", "planned"]
 Fit = Literal["passar", "passar_delvis", "passar_inte"]
 InterpretationState = Literal["pending", "retrying", "failed"]
 ChecklistProgressState = Literal["queued", "running", "retrying"]

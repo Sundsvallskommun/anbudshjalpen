@@ -383,6 +383,13 @@ async def test_an_open_notice_past_its_deadline_is_shown_as_closed(
     assert detail["status"] == "closed"
     items = (await client.get("/api/notices")).json()["items"]
     assert next(item for item in items if item["id"] == str(demo.notice.id))["status"] == "closed"
+    opened = (await client.get("/api/notices", params={"status": "open"})).json()
+    assert opened["items"] == []
+    assert opened["counts"] == {"open": 0, "planned": 0, "all": 1}
+    closed = (await client.get("/api/notices", params={"status": "closed"})).json()
+    assert [item["id"] for item in closed["items"]] == [str(demo.notice.id)]
+    buyers = (await client.get("/api/notices/buyers", params={"status": "open"})).json()
+    assert buyers["items"] == []
 
 
 async def _status_mix(session: AsyncSession, demo: Demo) -> dict[str, str]:
