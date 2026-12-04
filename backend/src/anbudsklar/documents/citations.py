@@ -59,6 +59,7 @@ from anbudsklar.contracts import (
     PublishedAnswerInput,
     RequiredAttachment,
     Requirement,
+    RequirementCheck,
     ReviewResult,
 )
 from anbudsklar.documents.values import MONTH_PATTERN, MONTHS, states_date, states_percentage
@@ -751,21 +752,44 @@ def verify_match(assessment: MatchAssessment, material: Material) -> MatchAssess
     return assessment.model_copy(update={"reasons": reasons})
 
 
-def verify_review(review: ReviewResult, draft_pages: Sequence[str]) -> ReviewResult:
-    """Check that each quote from the tender draft really is in the draft.
+def verify_review(
+    review: ReviewResult, draft_pages: Sequence[str], requirement_ids: Sequence[str]
+) -> ReviewResult:
+    """Only one assessment per published requirement can contribute to the verdict."""
 
-    `draft_check` gets the status. `RequirementCheck` has no separate found-page field,
-    so when the quote is on another page `draft_page` is corrected to where it is; the
-    UI shows "på annan sida" next to the corrected page.
-    """
-
+    counts = Counter(check.requirement_id for check in review.checks)
+    by_id = {check.requirement_id: check for check in review.checks}
     index = PageIndex(draft_pages)
-    checks = []
-    for check in review.checks:
-        if not check.draft_quote:
-            checks.append(check.model_copy(update={"draft_check": None}))
+    checks: list[RequirementCheck] = []
+    for requirement_id in requirement_ids:
+        if counts[requirement_id] != 1:
+            comment = (
+                "Granskningen saknar en bedömning av kravet."
+                if requirement_id not in by_id
+                else "Granskningen gav flera bedömningar av samma krav."
+            )
+            checks.append(RequirementCheck(requirement_id=requirement_id, status="oklart", comment=comment))
             continue
-        match = match_quote(check.draft_quote, index, check.draft_page)
-        page = match.page if match.page is not None else check.draft_page
-        checks.append(check.model_copy(update={"draft_check": match.check, "draft_page": page}))
-    return review.model_copy(update={"checks": checks})
+        check = by_id[requirement_id]
+        match = match_quote(check.draft_quote, index, check.draft_page) if check.draft_quote else None
+        verified = check.model_copy(
+            update={
+                "draft_check": match.check if match else None,
+                "draft_page": (match.page or check.draft_page) if match else None,
+            }
+        )
+        if verified.status == "uppfyllt" and verified.draft_check not in ("verified", "moved"):
+            verified = verified.model_copy(
+                update={
+                    "status": "oklart",
+                    "comment": "Kontrollera kravet. Bedömningen saknar ett bekräftat citat ur utkastet.",
+                }
+            )
+        checks.append(verified)
+    statuses = Counter(check.status for check in checks)
+    summary = (
+        f"Av checklistans {len(checks)} krav bedöms {statuses['uppfyllt']} som uppfyllda. "
+        f"{statuses['obevisat']} saknar bevis, {statuses['saknas']} hittades inte och "
+        f"{statuses['oklart']} behöver kontrolleras manuellt."
+    )
+    return review.model_copy(update={"checks": checks, "summary": summary})

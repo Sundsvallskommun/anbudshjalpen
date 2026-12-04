@@ -61,9 +61,11 @@ describe("reviewGroups", () => {
     );
   });
 
-  it("keeps a check whose requirement the checklist no longer has, under its title from the review", () => {
-    const [atgarda] = reviewGroups(view([check("K9", "saknas")]), checklist);
-    expect(atgarda!.items[0]!.title).toBe("K9");
+  it("shows each current requirement and leaves a check for an unknown requirement out of the verdict", () => {
+    const groups = reviewGroups(view([check("K9", "saknas")]), checklist);
+    expect(groups[0]!.items).toHaveLength(0);
+    expect(groups[1]!.items).toHaveLength(4);
+    expect(reviewVerdict(groups).essential).toBe(4);
     expect(reviewGroups(reviewView, checklistView.checklist)[0]!.items[0]!.title).toBe("Ansvarsförsäkring om minst 5 miljoner kronor");
   });
 });
@@ -71,12 +73,16 @@ describe("reviewGroups", () => {
 describe("reviewVerdict", () => {
   it("leads with what must be fixed, then with what to check, else says it looks good", () => {
     const verdict = reviewVerdict(reviewGroups(view([check("K2", "saknas"), check("K3", "obevisat"), check("K1", "uppfyllt")]), checklist));
-    expect(verdict).toEqual({ title: "2 saker bör åtgärdas innan du lämnar anbudet", mustFix: 2, good: 1, essential: 3, others: 0 });
+    expect(verdict).toEqual({ title: "2 saker bör åtgärdas innan du lämnar anbudet", mustFix: 2, good: 1, essential: 4, others: 2 });
     expect(reviewVerdict(reviewGroups(view([check("K4", "oklart")]), checklist)).title).toBe(
-      "Inget verkar behöva åtgärdas, men 1 krav bör du kontrollera själv",
+      "Kontrollera 4 krav innan du lämnar anbudet",
     );
-    expect(reviewVerdict(reviewGroups(view([check("K1", "uppfyllt")]), checklist)).title).toBe(
+    const onlyFirst = { ...checklist, requirements: checklist.requirements.slice(0, 1) };
+    expect(reviewVerdict(reviewGroups(view([check("K1", "uppfyllt")]), onlyFirst)).title).toBe(
       "Skall- och kvalificeringskraven ser bra ut",
+    );
+    expect(reviewVerdict(reviewGroups(view([]), { ...checklist, requirements: [] })).title).toBe(
+      "Checklistan innehåller inga skall- eller kvalificeringskrav",
     );
   });
 });

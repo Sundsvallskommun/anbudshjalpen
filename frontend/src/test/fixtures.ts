@@ -282,7 +282,7 @@ export const reviewView: ReviewView = {
   result: {
     summary: "Två krav behöver kompletteras.",
     checks: [
-      { requirement_id: "K2", status: "uppfyllt", comment: "Två referenser finns.", draft_quote: null, draft_page: null, draft_check: null },
+      { requirement_id: "K2", status: "uppfyllt", comment: "Två referenser finns.", draft_quote: "Referenser från två uppdrag", draft_page: 3, draft_check: "verified" },
       {
         requirement_id: "K1",
         status: "obevisat",

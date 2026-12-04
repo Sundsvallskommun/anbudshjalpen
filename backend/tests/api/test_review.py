@@ -55,7 +55,7 @@ async def test_company_gets_a_review_and_nothing_is_stored(
         "K1": "Ansvarsförsäkring om minst 5 miljoner kronor",
         "K2": "Två referensuppdrag i offentlig miljö",
     }
-    assert {check["requirement_id"] for check in body["result"]["checks"]} <= {"K1", "K2"}
+    assert [check["requirement_id"] for check in body["result"]["checks"]] == ["K1", "K2"]
     assert await db_session.scalar(select(func.count()).select_from(Document)) == documents_before
     assert await db_session.scalar(select(func.count()).select_from(QuestionLog)) == 0
     # Only that the engine was called is kept, for the statistics on Drift: nothing from the draft.
@@ -121,3 +121,16 @@ async def test_review_needs_a_published_checklist(
     response = await client.post(f"/api/notices/{notice.id}/review", files=_files())
     assert response.status_code == 409
     assert "publicerad checklista" in response.json()["detail"]
+
+
+async def test_review_requires_distinct_ids_in_the_published_checklist(
+    client: httpx.AsyncClient, db_session: AsyncSession, demo: Demo
+) -> None:
+    checklist = demo_checklist(demo.fragestopp, demo.deadline)
+    checklist.requirements[1].id = checklist.requirements[0].id
+    demo.checklist.payload = checklist.model_dump(mode="json")
+    await db_session.flush()
+    await login(client, "foretagare")
+    response = await client.post(f"/api/notices/{demo.notice.id}/review", files=_files())
+    assert response.status_code == 409
+    assert "samma id" in response.json()["detail"]
