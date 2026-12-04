@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -263,6 +264,25 @@ async def test_good_matches_are_e_mailed_once(db_session: AsyncSession) -> None:
 
     assert await notify_matches(db_session, mailer, settings, now) == {"sent": 0, "failed": 0}
     assert len(mailer.sent) == 1
+
+
+async def test_an_interrupted_worker_leaves_the_match_mail_for_the_next_run(db_session: AsyncSession) -> None:
+    class InterruptedMailer(RecordingMailer):
+        async def send(self, message: MailMessage) -> None:
+            raise ConnectionAbortedError("Fiktivt avbrott före mejlleverans")
+
+    demo = await seed_demo(db_session)
+    await match_company(db_session, CountingEngine(), demo.company)
+    await db_session.commit()
+    settings = Settings(public_url=PUBLIC_URL)
+    now = datetime.now(UTC)
+    with pytest.raises(ConnectionAbortedError):
+        await notify_matches(db_session, InterruptedMailer(), settings, now)
+    await db_session.rollback()
+    mailer = RecordingMailer()
+    assert await notify_matches(db_session, mailer, settings, now) == {"sent": 1, "failed": 0}
+    assert [message.to for message in mailer.sent] == ["anna@example.test"]
+    assert await notify_matches(db_session, mailer, settings, now) == {"sent": 0, "failed": 0}
 
 
 class RefusingMailer(RecordingMailer):

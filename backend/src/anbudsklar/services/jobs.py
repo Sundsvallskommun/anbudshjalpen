@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -184,14 +184,19 @@ async def last_fetching_start(session: AsyncSession, job: str) -> datetime | Non
 async def start_run(session: AsyncSession, job: str) -> JobRun:
     """Record a new run, refusing to start a job that is already running."""
 
+    # Serialize the short claim transaction across the API, worker and CLI, including an empty job history.
+    key = func.hashtextextended(f"anbudsklar.job_runs:{job}", 0)
+    if not await session.scalar(select(func.pg_try_advisory_xact_lock(key))):
+        raise ConflictError("Jobbet körs redan. Vänta tills det är klart.")
+    now = utcnow()
     running = await session.scalar(
         select(JobRun.id)
-        .where(JobRun.job == job, JobRun.status == RUNNING, JobRun.started_at > utcnow() - STALE_AFTER)
+        .where(JobRun.job == job, JobRun.status == RUNNING, JobRun.started_at > now - STALE_AFTER)
         .limit(1)
     )
     if running is not None:
         raise ConflictError("Jobbet körs redan. Vänta tills det är klart.")
-    run = JobRun(job=job, status=RUNNING, started_at=utcnow(), stats={})
+    run = JobRun(job=job, status=RUNNING, started_at=now, stats={})
     session.add(run)
     await session.flush()
     return run
