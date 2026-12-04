@@ -69,6 +69,21 @@ describe("ProfilePage", () => {
     expect(screen.queryByText("Du har ändringar som inte är sparade.")).not.toBeInTheDocument();
   });
 
+  it("lets a keyboard user collapse and expand the chosen CPV division", async () => {
+    mockApi(routes());
+    renderApp("/profil");
+    const toggle = await screen.findByRole("button", { name: "Anläggningsarbete · 1" });
+    const codes = screen.getByRole("group", { name: "Era koder · 1" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    toggle.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(within(codes).queryByRole("cell", { name: "45442100" })).not.toBeInTheDocument();
+    await userEvent.keyboard(" ");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(within(codes).getByRole("cell", { name: "45442100" })).toBeVisible();
+  });
+
   it("suggests codes as boxes with the reason beside each, and saves the profile with the new fit count", async () => {
     const calls = mockApi(routes(profileView, [{ method: "POST", path: "/api/profile/cpv-suggestions", body: suggestions }, saveRoute(2)]));
     renderApp("/profil");

@@ -314,8 +314,8 @@ tillbaka till länken när dialogen stängs.
   att det alltid är lagtexten som gäller. Exempelfrågorna står kvar efter svaret, utom de som redan har ställts.
 - **Företagsprofil** är ett formulär på 640 px. Det börjar med ett kort som säger vad profilen styr och hur många
   träffar som verkar passa just nu, samma antal som på Start. Under "Vad ni gör (CPV-koder)" står först beskrivningen
-  med egna ord, sedan sökfältet "Lägg till kod" och de valda koderna i en tabell grupperad under sin huvudgrupp
-  ("Anläggningsarbete · 3", som kan fällas ihop), med kolumnerna Benämning och CPV-kod så att koderna står i linje,
+  med egna ord, sedan sökfältet "Lägg till kod" och de valda koderna i en tabell per huvudgrupp
+  med en knapp som fäller ihop gruppen ("Anläggningsarbete · 3"). Tabellen har kolumnerna Benämning och CPV-kod så att koderna står i linje,
   och en dämpad "Ta bort" i slutet. En lång benämning kortas till en rad och visas hel när man hovrar över den. På en
   telefon, som inte har hovring, står koden under benämningen och benämningen radbryts. Tabellen håller formen vid
   tjugo koder där chips inte gjorde det. "Föreslå koder" visar förslagen som rutor att kryssa i, med
