@@ -34,7 +34,7 @@ from anbudsklar.contracts import MatchAssessment
 from anbudsklar.documents.archives import MEMBER_SEPARATOR
 from anbudsklar.documents.bundle import BUNDLE_BUDGET_CHARS
 from anbudsklar.documents.extract import EXTRACTION_VERSION, DocumentError
-from anbudsklar.documents.store import is_current, store_document
+from anbudsklar.documents.store import document_versions, is_current, store_document
 from anbudsklar.models import Document, DocumentPage, MatchRecord, Notice, PublishedAnswer
 from anbudsklar.search.checklists import checklist_payload, published_checklists
 from anbudsklar.search.queries import (
@@ -255,11 +255,7 @@ def formal_question_url(notice: Notice, fallback: str) -> str:
 async def notice_detail(session: AsyncSession, notice_id: uuid.UUID, viewer: Viewer) -> NoticeDetail:
     notice = await get_notice(session, notice_id)
     [summary] = await notice_summaries(session, [notice], viewer)
-    documents = await session.scalars(
-        select(Document)
-        .where(Document.notice_id == notice.id, is_current())
-        .order_by(Document.created_at, Document.filename, Document.id)
-    )
+    documents = await document_versions(session, notice.id)
     checklist = await visible_checklist(session, notice.id, viewer)
     progress = await checklist_progress(session, notice.id) if checklist is None else None
     match = await _match_record(session, notice.id, viewer)
@@ -274,7 +270,8 @@ async def notice_detail(session: AsyncSession, notice_id: uuid.UUID, viewer: Vie
         place=notice.place,
         estimated_value_sek=notice.estimated_value_sek,
         cpv_labels=await cpv_labels(session, notice.cpv_codes or []),
-        documents=[document_info(document) for document in documents],
+        documents=[document_info(document) for document, current in documents if current],
+        historical_documents=[document_info(document) for document, current in documents if not current],
         unread_files=unread_files(notice),
         checklist=to_checklist_view(checklist) if checklist else None,
         checklist_progress=progress,

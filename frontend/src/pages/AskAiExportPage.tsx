@@ -6,12 +6,13 @@ import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useNavigate, useSearchParams } from "react-router";
 import { useNotice } from "../api/queries";
-import type { AnswerCitation, AnswerView, Citation, DocumentInfo, ProfileChatView, PublishedAnswerView, RulesView } from "../api/types";
+import type { AnswerCitation, AnswerView, Citation, ProfileChatView, PublishedAnswerView, RulesView } from "../api/types";
 import { useAskAi } from "../components/ask/AskAiProvider";
 import { isAnswered, parsePlaceKey, placeKey, subjectOf, type AskPlace, type Turn } from "../components/ask/askAiState";
 import { formalQuestionSentence } from "../components/FormalQuestionAdvice";
 import { fittingLine } from "../components/ask/ProfileChatCard";
 import { answerMeta, findPublishedAnswer } from "../components/ui/PublishedAnswerQuote";
+import { sourceDocuments, type SourceDocument } from "../components/ui/source/sourceTarget";
 import { toolLabel } from "../components/ui/ToolsUsed";
 import { formatDateTime } from "../lib/format";
 import { citationPage, engineLabel } from "../lib/labels";
@@ -30,14 +31,16 @@ export function toolsLine(view: { tools?: ProfileChatView["tools"] }): string | 
 }
 
 /** "s. 5", "s. 6 (AI angav 5)" or "s. 5, hittades inte i underlaget", with the file when there are several. */
-export function citationLine(citation: Citation, documents: readonly DocumentInfo[] = []): string {
+export function citationLine(citation: Citation, documents: readonly SourceDocument[] = [], mainDocumentId?: string | null): string {
   const page = citationPage(citation);
   let where = `s. ${page}`;
   if (citation.check === "moved") where = `s. ${page} (AI angav ${citation.page})`;
   if (citation.check === "unverified") where = `s. ${citation.page}, hittades inte i underlaget`;
-  const document = documents.find((candidate) => candidate.id === citation.document_id);
-  const name = document?.filename ?? citation.document;
-  return name && documents.length > 1 ? `${where} · ${name}` : where;
+  const id = citation.document_id ?? mainDocumentId;
+  const document = documents.find((candidate) => candidate.id === id);
+  if (id && !document) return `${where} · dokument-id ${id}`;
+  if (document?.historical) return `${where} · ${document.filename} (äldre dokumentversion)`;
+  return document && documents.length > 1 ? `${where} · ${document.filename}` : where;
 }
 
 /** "fråga 3 · besvarad 9 okt" for a quote of inköp's answer, or that it was not found among the answers (decision 0018). */
@@ -69,7 +72,7 @@ function NoticeAnswer({
   answers,
 }: {
   view: AnswerView;
-  documents: readonly DocumentInfo[];
+  documents: readonly SourceDocument[];
   answers: readonly PublishedAnswerView[];
 }) {
   const parts = answerParts(view.answer);
@@ -105,7 +108,7 @@ function NoticeAnswer({
           <VStack as="ul" role="list" gap={2}>
             {view.answer.citations.map((citation, index) => (
               <li key={index}>
-                <Blockquote>{`”${citation.quote}” (${citationLine(citation, documents)})`}</Blockquote>
+                <Blockquote>{`”${citation.quote}” (${citationLine(citation, documents, view.document_id)})`}</Blockquote>
               </li>
             ))}
           </VStack>
@@ -179,7 +182,7 @@ function PrintedTurn({
 }: {
   turn: Turn;
   number: number;
-  documents: readonly DocumentInfo[];
+  documents: readonly SourceDocument[];
   answers: readonly PublishedAnswerView[];
 }) {
   const view = turn.answer ?? turn.rules ?? turn.profile;
@@ -227,6 +230,7 @@ export default function AskAiExportPage() {
   const place = parsePlaceKey(params.get("amne"));
   const turns = (place ? (ai.conversations[placeKey(place)] ?? []) : []).filter(isAnswered);
   const notice = useNotice(place?.kind === "notice" ? place.noticeId : "");
+  const documents = notice.data ? sourceDocuments(notice.data) : [];
   usePageTitle("Frågor och svar");
   const subject = headingOf(place, notice.data?.title);
   const applies = appliesOf(turns);
@@ -253,7 +257,7 @@ export default function AskAiExportPage() {
                 key={turn.id}
                 turn={turn}
                 number={index + 1}
-                documents={notice.data?.documents ?? []}
+                documents={documents}
                 answers={notice.data?.published_answers ?? []}
               />
             ))}

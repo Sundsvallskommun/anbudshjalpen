@@ -10,6 +10,7 @@ import { useAskDeepLink, useRegisterNotice } from "../../components/ask/AskAiPro
 import { ErrorNotice, Loading } from "../../components/states";
 import { useSourceDeepLink } from "../../components/ui/source/SourceDialogProvider";
 import { SourceDocumentsProvider } from "../../components/ui/source/SourceDocuments";
+import { sourceDocuments } from "../../components/ui/source/sourceTarget";
 import { Page } from "../../shell/Page";
 import { NoticeHeader, NoticeIntro } from "./header/NoticeHeader";
 import { NoChecklist } from "./NoChecklist";
@@ -23,7 +24,7 @@ function NoticeView({ notice, checkedAt }: { notice: NoticeDetail; checkedAt: nu
   const user = session.data?.user ?? null;
   useRegisterNotice(notice);
   return (
-    <SourceDocumentsProvider documents={notice.documents}>
+    <SourceDocumentsProvider documents={sourceDocuments(notice)}>
       <Page title={notice.title} breadcrumbs={BREADCRUMBS} intro={<NoticeIntro notice={notice} />}>
         <NoticeHeader notice={notice} user={user} />
         {notice.checklist ? (

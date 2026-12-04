@@ -164,6 +164,20 @@ describe("source addresses", () => {
     expect(targetFromParams(new URLSearchParams("flik=fraga"), noticeDetail)).toBeNull();
   });
 
+  it("recovers a citation only from the file named in the link when the same words occur on both pages", () => {
+    const [first, second] = checklistView.checklist.requirements;
+    const old = { ...noticeDetail.documents[0]!, id: "bilaga", filename: "Äldre bilaga.pdf" };
+    const mainCitation = { ...verified, document_id: DOCUMENT_ID };
+    const oldCitation: Citation = { ...verified, document_id: old.id, check: "moved", found_page: 4, page: 5 };
+    const checklist = { ...checklistView, checklist: { ...checklistView.checklist, requirements: [
+      { ...first!, citation: mainCitation }, { ...second!, citation: oldCitation },
+    ] } };
+    const target = targetFromParams(new URLSearchParams({ citat: verified.quote, sida: "4", dokument: old.id }), {
+      ...noticeDetail, checklist, historical_documents: [old],
+    });
+    expect(target).toMatchObject({ kind: "source", documentId: old.id, citation: oldCitation });
+  });
+
   it("find the citations of the fit assessment too", () => {
     const reason = matchView.assessment.reasons[1]!.citation!;
     const target = targetFromParams(new URLSearchParams(`citat=${reason.quote}&sida=4`), { ...noticeDetail, match: matchView });

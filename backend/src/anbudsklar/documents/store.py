@@ -194,6 +194,17 @@ async def current_documents(
     return documents
 
 
+async def document_versions(session: AsyncSession, notice_id: uuid.UUID) -> list[tuple[Document, bool]]:
+    """Include older sources for published citations, with the same current-state rule used by search."""
+
+    rows = await session.execute(
+        select(Document, is_current())
+        .where(Document.notice_id == notice_id)
+        .order_by(Document.created_at, Document.filename, Document.id)
+    )
+    return [(document, current) for document, current in rows]
+
+
 async def load_paged_document(session: AsyncSession, document_id: uuid.UUID) -> PagedDocument:
     """The document as the AI engines and the citation verifier see it."""
 

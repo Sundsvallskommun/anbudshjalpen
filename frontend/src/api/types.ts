@@ -496,6 +496,8 @@ export interface NoticeDetail extends NoticeSummary {
   cpv_labels: Record<string, string>;
   /** The current documents; a file the source replaced is left out. */
   documents: DocumentInfo[];
+  /** Older versions remain addressable by a published or saved citation. */
+  historical_documents?: DocumentInfo[];
   /** Files the source lists that were not read in, so the list above is never taken for all of them. */
   unread_files: UnreadFile[];
   checklist: ChecklistView | null;

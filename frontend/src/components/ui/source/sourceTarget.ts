@@ -4,7 +4,7 @@
  * marked. A link to `/upphandlingar/:id?citat=…&sida=…&pastaende=…` opens it on the notice page, so a source can be
  * linked to from a mail, another page or a new tab.
  */
-import type { Citation, NoticeDetail } from "../../../api/types";
+import type { Citation, DocumentInfo, NoticeDetail } from "../../../api/types";
 
 /** A claim and the citation that backs it. */
 export interface SourceTarget {
@@ -29,6 +29,14 @@ export interface DocumentTarget {
 export type DialogTarget = ({ kind: "source" } & SourceTarget) | ({ kind: "document" } & DocumentTarget);
 
 export const SOURCE_PARAMS = { quote: "citat", page: "sida", claim: "pastaende", document: "dokument", step: "flik" } as const;
+
+export type SourceDocument = DocumentInfo & { historical?: boolean };
+
+/** A citation keeps its file even after the buyer has replaced it. */
+export function sourceDocuments(notice: Pick<NoticeDetail, "documents" | "historical_documents">): SourceDocument[] {
+  const historical = (notice.historical_documents ?? []).map((document) => ({ ...document, historical: true }));
+  return [...notice.documents, ...historical];
+}
 
 /** The address that opens a claim's source on its notice page; `documentId` names the file when it is not the primary one. */
 export function sourceHref(
@@ -78,13 +86,17 @@ export function targetFromParams(params: URLSearchParams, notice: NoticeDetail):
   const quote = params.get(SOURCE_PARAMS.quote)?.trim();
   const page = Math.max(1, Number.parseInt(params.get(SOURCE_PARAMS.page) ?? "1", 10) || 1);
   if (quote) {
-    const known = knownCitations(notice).find(
+    const named = params.get(SOURCE_PARAMS.document);
+    const primary = primaryDocumentId(notice);
+    const candidates = knownCitations(notice).filter(
       (citation) => citation.quote === quote && (citation.page === page || citation.found_page === page),
     );
+    const known = candidates.find((candidate) => (candidate.document_id ?? primary) === (named ?? primary))
+      ?? (!named && candidates.length === 1 ? candidates[0] : undefined);
     const citation: Citation = known ?? { page, quote, check: null, found_page: null, document: null, document_id: null };
     // Only a document of this notice: an address cannot make the dialog read some other notice's file.
-    const named = params.get(SOURCE_PARAMS.document);
-    const documentId = notice.documents.some((document) => document.id === named) ? (named ?? undefined) : undefined;
+    const requested = known?.document_id ?? named;
+    const documentId = sourceDocuments(notice).find((document) => document.id === requested)?.id;
     return { kind: "source", noticeId: notice.id, citation, claim: params.get(SOURCE_PARAMS.claim) ?? "", documentId };
   }
   if (params.get(SOURCE_PARAMS.step) === "underlag") return { kind: "document", noticeId: notice.id, page };

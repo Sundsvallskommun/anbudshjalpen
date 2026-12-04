@@ -275,7 +275,7 @@ Tänk på:
 | `sok_i_underlag` | Söker i underlaget till en annons, med avsnitt och sidintervall |
 | `lasa_sidor` | Läser högst fem sidor ur ett underlag |
 | `kontrollera_citat` | Kontrollerar om ett citat står i underlaget, och på vilken sida |
-| `hamta_checklista` | Visar den publicerade checklistan för en annons |
+| `hamta_checklista` | Visar om den publicerade checklistan är granskad av inköp eller automatiskt publicerad. Varje dokumenthänvisning anger fil och sida. Äldre källversioner märks ut. Krav som stöds av inköps publicerade svar visar också svarets citat och aktuella nummer när citatet kan bekräftas |
 | `hamta_paragraf` | Visar en paragraf i LOU, till exempel "20 kap. 1 §" |
 | `sok_lou` | Söker i LOU |
 | `hamta_avsnitt` | Visar ett avsnitt i kommunens styrdokument för inköp, till exempel "Inköpsstrategin 5.2" ([beslut 0022](decisions/0022-kommunens-styrdokument-som-kalla.md)) |

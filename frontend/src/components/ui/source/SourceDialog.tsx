@@ -26,7 +26,7 @@ import { TermText } from "../../TermText";
 import { FictitiousToken } from "../../tokens";
 import { DocumentIcon } from "../icons";
 import { PageText } from "./PageText";
-import { primaryDocumentId, type DialogTarget } from "./sourceTarget";
+import { primaryDocumentId, sourceDocuments, type DialogTarget } from "./sourceTarget";
 
 export const SOURCE_DIALOG_TITLE = "Källan i underlaget";
 const DOCUMENT_DIALOG_TITLE = "Underlaget";
@@ -204,12 +204,13 @@ function DialogBody({
     return <ErrorNotice title="Underlaget kunde inte hämtas" error={notice.error} onRetry={() => notice.refetch()} />;
   }
   const documentId = target.documentId ?? primaryDocumentId(notice.data);
-  const document = notice.data.documents.find((candidate) => candidate.id === documentId);
+  const document = sourceDocuments(notice.data).find((candidate) => candidate.id === documentId);
   return (
     <VStack gap={4}>
       {target.kind === "source" && target.claim && (
         <Claim claim={target.claim} origin={target.origin} noticeTitle={notice.data.title} />
       )}
+      {document?.historical && <Text type="supporting">Källan hänvisar till en äldre dokumentversion.</Text>}
       {document ? (
         <SourcePage
           noticeId={target.noticeId}

@@ -47,7 +47,7 @@ function Quotes({
                   citation={citation}
                   claim={quoteClaim(citation.quote)}
                   origin={`Svar på ”${question}”`}
-                  documentId={citation.document_id ?? documentId}
+                  documentId={documentId}
                   isInline
                 />
               </Text>
