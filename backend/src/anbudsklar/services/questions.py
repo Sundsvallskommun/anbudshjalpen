@@ -90,8 +90,8 @@ async def ask_question(
     tools += engine_tools(run)
 
     payload = checklist_payload(checklist) if checklist else None
+    deadline = await tender_deadline(session, notice, checklist)
     now = utcnow()
-    deadline = tender_deadline(notice, payload)
     if not viewer.is_buyer and (deadline is None or deadline > now):
         owner, sample = await _question_sample(session, viewer, request.question, now)
         session.add(

@@ -633,7 +633,8 @@ async def _sync_archive(
         log.warning("e-Avrop archive %r for %s skipped: %s", document.filename, notice.id, error)
         unread.append(_unread(document, str(error)))
         stats.documents_skipped += 1
-        return set(stored), isinstance(error, IngestError)
+        # A damaged response cannot settle whether the source withdrew any stored members.
+        return set(stored), bool(stored) or isinstance(error, IngestError)
     names: set[str] = set()
     failed = 0
     for member in members:

@@ -168,8 +168,11 @@ publicerade.
   frågor visas först efter sista anbudsdag. Frågor som ställs efter sista anbudsdag sparas inte, och inte heller
   inköparens egna provfrågor. Om en fråga kommer från en utgången session eller företaget gallras medan motorn
   svarar behålls bara antal och svarskategori. En besökare som ställer en fråga anonymt kan bidra med ett exempel.
-  I ett selektivt förfarande krävs ett källbelagt fullständigt datum för sista anbudsdag i den publicerade
-  checklistan. Fram till dess visas bara antal.
+  I ett selektivt förfarande pågår anbudstiden efter sista dag för anbudsansökan. Där krävs ett kontrollerat citat
+  i den publicerade checklistan som uttryckligen anger sista dag för att lämna anbud, med årtal. Appen läser den
+  citerade sidan i det aktuella underlaget så att även ord omkring citatet räknas. En rad om frågestopp eller
+  anbudsansökan ger ingen sådan frist. Motstridiga datum, preliminära uppgifter och hänvisningar till ersatta filer
+  gör att inköp fortsatt bara ser antal.
 - Inköps publicerade svar på leverantörernas frågor i e-Avrop sparas utan vem som frågade: insamlaren läser bara
   frågeloggen, som saknar namn, aldrig e-postloggarna bredvid den, och sparar bara besvarade frågor
   ([beslut 0013](decisions/0013-fragor-och-svar-fran-eavrop.md)). Svaren är samma offentliga uppgifter som
